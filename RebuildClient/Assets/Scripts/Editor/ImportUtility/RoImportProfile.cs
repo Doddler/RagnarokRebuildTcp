@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using UnityEngine;
 
-namespace Assets.Scripts.Editor.Import
+namespace Assets.Scripts.ImportUtility
 {
     [Serializable]
     public class RoProfileResources

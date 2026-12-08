@@ -1,0 +1,18 @@
+fileFormatVersion: 2
+guid: 6339079e50b7a49ca878d657691be884
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences:
+  - m_ViewDataDictionary: {instanceID: 0}
+  - uxmlDocument: {fileID: 9197481963319205126, guid: 7444d2da1c97b47b2b4b0fa3311274ec,
+      type: 3}
+  - importerRowDocument: {fileID: 9197481963319205126, guid: 200e79d350b3044aeae30deef4478588,
+      type: 3}
+  - reportRowDocument: {fileID: 9197481963319205126, guid: c682264b9629e4ecea9e0b0d046ac7ce,
+      type: 3}
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

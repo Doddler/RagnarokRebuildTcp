@@ -1,0 +1,13 @@
+:root {
+
+}
+
+.horizontal-row {
+    flex-direction: row;
+}
+
+.row-item {
+    flex-grow: 1;
+    flex-basis: 0;
+    margin-right: 4px;
+}

@@ -5,7 +5,7 @@ using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
-namespace Assets.Scripts.Editor.Import
+namespace Assets.Scripts.ImportUtility
 {
     [Serializable]
     public sealed class AudioEntry : RoCatalogEntry { }
@@ -18,7 +18,7 @@ namespace Assets.Scripts.Editor.Import
 
     public sealed class AudioImport : RoImport
     {
-        private const string SOURCE_PATH = "Assets/StreamingAssets/ClientConfigGenerated/V2/audio.json";
+        private const string CATALOG_PATH = "Assets/StreamingAssets/ClientConfigGenerated/V2/audio.json";
         private const string TARGET_PATH = "Assets/Sounds";
         private const string AUDIO_SUBFOLDER = "wav";
 
@@ -32,7 +32,8 @@ namespace Assets.Scripts.Editor.Import
         {
             Id = "audio";
             DisplayName = "Audio";
-            Catalog = ReadCatalog(SOURCE_PATH);
+
+            Catalog = ReadCatalog(CATALOG_PATH);
         }
 
         public override IReadOnlyList<RoDataFolderEntry> ReadDataFolder(string folderPath)
@@ -57,10 +58,10 @@ namespace Assets.Scripts.Editor.Import
 
         public override IReadOnlyList<RoCatalogEntry> ReadCatalog(string catalogPath)
         {
-            if (!File.Exists(SOURCE_PATH))
-                throw new FileNotFoundException("The server sound listing is missing.", SOURCE_PATH);
+            if (!File.Exists(catalogPath))
+                throw new FileNotFoundException("The server sound listing is missing.", catalogPath);
 
-            var json = File.ReadAllText(SOURCE_PATH);
+            var json = File.ReadAllText(catalogPath);
             var listing = JsonUtility.FromJson<AudioListing>(json);
             var entries = listing.effects;
             Count = entries.Length;
@@ -70,10 +71,24 @@ namespace Assets.Scripts.Editor.Import
 
         public IReadOnlyList<RoImportEntry> GetImportPlan(RoImportContext context)
         {
-            var profile = context.Profile;
-            var filteredCatalog = profile == null ?
-                Catalog :
-                Catalog.Where(entry => profile.resources.audios.Contains(entry.id)).ToArray();
+            var requestedIds = context.Profile?.resources?.audios ?? Array.Empty<string>();
+            var catalogById = Catalog.ToLookup(entry => entry.id);
+
+            foreach (var id in requestedIds.Distinct())
+            {
+                if (!catalogById.Contains(id))
+                {
+                    Debug.LogWarning($"[Audio] Unknown audio id '{id}'.");
+                    Skipped++;
+                }
+            }
+
+            var selectedIds = requestedIds.ToHashSet();
+            var filteredCatalog = context.Profile?.resources != null ? //FIXME import all. Improve how to identify the full profile
+                Catalog
+                    .Where(entry => selectedIds.Contains(entry.id))
+                    .ToArray() :
+                Catalog;
 
             var dataFiles = ReadDataFolder(context.DataDirectory);
             var sourceFolder = Path.Combine(context.DataDirectory, AUDIO_SUBFOLDER);
@@ -94,7 +109,7 @@ namespace Assets.Scripts.Editor.Import
             return importPlan.ToArray();
         }
 
-        public void PreProcess(RoImportContext context)
+        public override void PreProcess(RoImportContext context)
         {
             Finished = false;
             importPlan = GetImportPlan(context);
@@ -106,14 +121,14 @@ namespace Assets.Scripts.Editor.Import
             {
                 if (file == null)
                 {
-                    Debug.LogError($"[FAI] File {file.name} is null.");
+                    Debug.LogError($"[Audio] File {file.name} is null.");
                     Failed++;
                     continue;
                 }
 
                 if (file.sources.Length == 0)
                 {
-                    Debug.LogWarning($"[SKIP] No files found for {file.name}");
+                    Debug.LogWarning($"[Audio] No files found for {file.name}");
                     Skipped++;
                     continue;
                 }
@@ -128,17 +143,18 @@ namespace Assets.Scripts.Editor.Import
 
                     Directory.CreateDirectory(Path.GetDirectoryName(targetPath));
 
-                    Debug.Log($"NAME {file.name}\nSOURCE {sourcePath}\nTARGET {targetPath}");
-
-                    Utils.Copy(sourcePath, targetPath, context.Force, out var status);
+                    var status = Utils.Copy(sourcePath, targetPath, context.Force);
                     switch (status)
                     {
                         case RoImportStatus.SUCCESS:
+                            Debug.Log($"[Audio] Successfully copied {file.name}");
                             break;
                         case RoImportStatus.SKIPPED:
+                            Debug.LogWarning($"[Audio] Skipped copying {file.name}");
                             anySkipped = true;
                             break;
                         case RoImportStatus.FAILED:
+                            Debug.LogError($"[Audio] Failed to copy {file.name}");
                             anyFailed = true;
                             break;
                     }
@@ -151,14 +167,11 @@ namespace Assets.Scripts.Editor.Import
                 else
                     Success++;
             }
-
-            Debug.Log($"{Success} Success, {Skipped} Skipped, {Failed} Failed");
         }
 
         public void PostProcess(RoImportContext context)
         {
             AssetDatabase.Refresh();
-            Finished = true;
         }
 
         public override void Import(RoImportContext context)
@@ -170,6 +183,9 @@ namespace Assets.Scripts.Editor.Import
             PreProcess(context);
             Process(context);
             PostProcess(context);
+
+            Finished = true;
+            Debug.Log($"[Audio] {Success} Success, {Skipped} Skipped, {Failed} Failed");
         }
 
         private string GetTargetPath(string sourceFolder, string targetFolder, string filePath)
@@ -179,6 +195,7 @@ namespace Assets.Scripts.Editor.Import
 
             var filename = Path.GetFileNameWithoutExtension(filePath);
 
+            //FIXME do a proper mapping in pre-processing
             if (filename == "버튼소리")
             {
                 return targetPath.Replace(filename, "button");

@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using Unity.Properties;
+using UnityEngine;
 
-namespace Assets.Scripts.Editor.Import
+namespace Assets.Scripts.ImportUtility
 {
     public enum RoImportStatus
     {
@@ -11,11 +13,12 @@ namespace Assets.Scripts.Editor.Import
         FAILED,
     }
 
+    [Serializable]
     public sealed class RoImportContext
     {
         public string DataDirectory { get; }
-        public RoImportProfile Profile { get; }
-        public bool Force { get; }
+        public RoImportProfile Profile { get; set; }
+        [CreateProperty] public bool Force { get; set; }
 
         public RoImportContext(string dataDirectory, RoImportProfile profile, bool force)
         {
@@ -64,6 +67,8 @@ namespace Assets.Scripts.Editor.Import
         public int Success { get; protected set; } = 0;
         public int Skipped { get; protected set; } = 0;
         public int Failed { get; protected set; } = 0;
+
+        [CreateProperty] public bool Active { get; set; } = false;
         public bool Finished { get; protected set; } = false;
 
         public virtual IReadOnlyList<RoDataFolderEntry> ReadDataFolder(string folderPath)
@@ -77,6 +82,11 @@ namespace Assets.Scripts.Editor.Import
         }
 
         public virtual void Import(RoImportContext context)
+        {
+            throw new NotImplementedException();
+        }
+
+        public virtual void PreProcess(RoImportContext context)
         {
             throw new NotImplementedException();
         }
