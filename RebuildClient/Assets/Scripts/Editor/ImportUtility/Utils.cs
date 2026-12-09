@@ -6,8 +6,6 @@ namespace Assets.Scripts.ImportUtility
 {
     public class Utils
     {
-        private const int FILE_ALREADY_EXISTS = 80; //FIXME not pretty
-
         public static RoImportStatus Copy(string source, string destination, bool force)
         {
             if (!File.Exists(source))
@@ -20,11 +18,10 @@ namespace Assets.Scripts.ImportUtility
 
             try
             {
-                File.Copy(source, destination, force);
-            }
-            catch (IOException ex) when ((ex.HResult & 0xFFFF) == FILE_ALREADY_EXISTS)
-            {
-                return RoImportStatus.SKIPPED;
+                if (force || !File.Exists(destination))
+                    File.Copy(source, destination);
+                else
+                    return RoImportStatus.SKIPPED;
             }
             catch (Exception ex)
             {

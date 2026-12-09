@@ -109,10 +109,11 @@ namespace Assets.Scripts.ImportUtility
 
                 SetDataBinding(toggle, importer, "value", nameof(importer.Active), BindingMode.TwoWay);
 
-                if (profilesDropdown.index == 0) //FIXME Full
+                var selectedProfile = importUtility.Context.Profile;
+                if (selectedProfile.IsFullImport)
                     message.text = $"{importer.Count}";
                 else
-                    message.text = $"{importUtility.profiles[profilesDropdown.index].resources.audios.Count()} / {importer.Count}";
+                    message.text = $"{selectedProfile.resources?.audios?.Count() ?? 0} / {importer.Count}";
             }
         }
 

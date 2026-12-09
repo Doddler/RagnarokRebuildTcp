@@ -56,7 +56,7 @@ namespace Assets.Scripts.ImportUtility
             {
                 name = "Full",
                 description = "Full import profile",
-                resources = null
+                IsFullImport = true,
             });
 
             var files = Directory.GetFiles(
@@ -89,7 +89,6 @@ namespace Assets.Scripts.ImportUtility
 
         public void StartImport()
         {
-            var profile = Context.Profile.name == "Full" ? null : Context.Profile;
             foreach (var importer in Importers)
             {
                 if (importer.Active) importer.Import(Context);

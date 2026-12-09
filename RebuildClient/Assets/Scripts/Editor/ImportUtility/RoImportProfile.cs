@@ -13,8 +13,9 @@ namespace Assets.Scripts.ImportUtility
     [Serializable]
     public class RoImportProfile
     {
-        public string FileName;
-        public string AssetPath;
+        [NonSerialized] public string FileName;
+        [NonSerialized] public string AssetPath;
+        [NonSerialized] public bool IsFullImport;
 
         public string name;
         public string description;

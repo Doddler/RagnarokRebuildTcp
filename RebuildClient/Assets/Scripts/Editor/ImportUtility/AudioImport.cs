@@ -84,7 +84,7 @@ namespace Assets.Scripts.ImportUtility
             }
 
             var selectedIds = requestedIds.ToHashSet();
-            var filteredCatalog = context.Profile?.resources != null ? //FIXME import all. Improve how to identify the full profile
+            var filteredCatalog = context.Profile?.IsFullImport == false ?
                 Catalog
                     .Where(entry => selectedIds.Contains(entry.id))
                     .ToArray() :
