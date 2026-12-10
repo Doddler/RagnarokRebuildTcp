@@ -203,5 +203,14 @@ namespace Assets.Scripts.ImportUtility
 
             return targetPath;
         }
+
+        public override int GetProfileResourceCount(RoImportProfile profile)
+        {
+            if (profile?.IsFullImport == true)
+                return Count;
+
+            var selectedIds = (profile?.resources?.audios ?? Array.Empty<string>()).ToHashSet();
+            return Catalog.Count(entry => selectedIds.Contains(entry.id));
+        }
     }
 }

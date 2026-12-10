@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using Unity.Properties;
 using UnityEditor;
 using UnityEngine;
@@ -62,13 +61,17 @@ namespace Assets.Scripts.ImportUtility
 
             RefreshImporters();
 
-            //FIXME use databind
-            profilesDropdown.RegisterValueChangedCallback(evt =>
+            SetDataBinding(
+                profileDescription,
+                importUtility,
+                "text",
+                nameof(importUtility.SelectedProfileDescription),
+                BindingMode.ToTarget
+            );
+
+            profilesDropdown.RegisterValueChangedCallback(_ =>
             {
-                var selectedProfile = importUtility.profiles[profilesDropdown.index];
-                profileDescription.text = selectedProfile.description;
-                importUtility.Context.Profile = selectedProfile;
-                RefreshImporters();
+                RefreshSelectedProfile();
             });
 
             dataPathField?.RegisterValueChangedCallback(evt => importUtility.DataPath = evt.newValue);
@@ -95,6 +98,12 @@ namespace Assets.Scripts.ImportUtility
             RefreshReportList();
         }
 
+        private void RefreshSelectedProfile()
+        {
+            importUtility.SelectedProfileIndex = profilesDropdown.index;
+            RefreshImporters();
+        }
+
         private void RefreshImporters()
         {
             var importerList = rootVisualElement.Q<VisualElement>("importer-list");
@@ -110,10 +119,16 @@ namespace Assets.Scripts.ImportUtility
                 SetDataBinding(toggle, importer, "value", nameof(importer.Active), BindingMode.TwoWay);
 
                 var selectedProfile = importUtility.Context.Profile;
-                if (selectedProfile.IsFullImport)
-                    message.text = $"{importer.Count}";
-                else
-                    message.text = $"{selectedProfile.resources?.audios?.Count() ?? 0} / {importer.Count}";
+                var countDisplay = new RoImportCountDisplay(
+                    importer.GetProfileResourceCount(selectedProfile),
+                    importer.Count);
+
+                SetDataBinding(
+                    message,
+                    countDisplay,
+                    "text",
+                    nameof(RoImportCountDisplay.Text),
+                    BindingMode.ToTarget);
             }
         }
 
@@ -142,7 +157,8 @@ namespace Assets.Scripts.ImportUtility
             var profiles = importUtility.ProfilesNames;
 
             profilesDropdown.choices = profiles;
-            profilesDropdown.index = profiles.Count == 0 ? -1 : 0;
+            importUtility.SelectedProfileIndex = profiles.Count == 0 ? -1 : 0;
+            profilesDropdown.index = importUtility.SelectedProfileIndex;
         }
 
         private void RefreshReportList()

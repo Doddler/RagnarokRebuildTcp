@@ -20,6 +20,17 @@ namespace Assets.Scripts.ImportUtility
             get => EditorPrefs.GetString("RagnarokProfilesPath", "");
             set => EditorPrefs.SetString("RagnarokProfilesPath", value);
         }
+        public int SelectedProfileIndex
+        {
+            get => Context == null ? -1 : profiles.IndexOf(Context.Profile);
+            set
+            {
+                if (value < 0 || value >= profiles.Count) return;
+
+                Context.Profile = profiles[value];
+            }
+        }
+        [CreateProperty] public string SelectedProfileDescription => Context?.Profile?.description ?? string.Empty;
 
         public IReadOnlyList<RoImport> Importers;
         public readonly List<RoImportProfile> profiles = new();

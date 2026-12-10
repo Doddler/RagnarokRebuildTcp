@@ -71,6 +71,11 @@ namespace Assets.Scripts.ImportUtility
         [CreateProperty] public bool Active { get; set; } = false;
         public bool Finished { get; protected set; } = false;
 
+        public virtual int GetProfileResourceCount(RoImportProfile profile)
+        {
+            return profile?.IsFullImport == true ? Count : 0;
+        }
+
         public virtual IReadOnlyList<RoDataFolderEntry> ReadDataFolder(string folderPath)
         {
             throw new NotImplementedException();
@@ -90,5 +95,20 @@ namespace Assets.Scripts.ImportUtility
         {
             throw new NotImplementedException();
         }
+    }
+
+    public sealed class RoImportCountDisplay
+    {
+        private readonly int profileCount;
+        private readonly int totalCount;
+
+        public RoImportCountDisplay(int profileCount, int totalCount)
+        {
+            this.profileCount = profileCount;
+            this.totalCount = totalCount;
+        }
+
+        [CreateProperty]
+        public string Text => $"{profileCount} / {totalCount} ({(float)profileCount / totalCount * 100}%)";
     }
 }
