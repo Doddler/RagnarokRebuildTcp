@@ -1,6 +1,6 @@
 <ui:UXML xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" noNamespaceSchemaLocation="../../../UIElementsSchema/UIElements.xsd" editor-extension-mode="True">
     <ui:VisualElement name="importer-row" style="flex-grow: 0; align-content: flex-start; align-items: flex-start; flex-direction: row; justify-content: flex-start; aspect-ratio: auto; margin-top: 1px; margin-right: 3px; margin-bottom: 1px; margin-left: 3px; flex-shrink: 0; -unity-text-align: upper-left; white-space: normal; min-width: auto;">
-        <ui:Toggle label="Audio" name="Toggle" value="false" style="flex-direction: row-reverse; width: 35%; justify-content: flex-start; align-items: flex-end; flex-grow: 1; flex-shrink: 0; flex-basis: 0; padding-left: 0; padding-top: 0; padding-right: 0; padding-bottom: 0; word-spacing: 0; align-content: flex-start; height: 15px; align-self: auto; margin-left: 3px;"/>
-        <ui:Label text="99" name="Value" style="flex-basis: 0; flex-grow: 1; -unity-text-align: upper-left;"/>
+        <ui:Toggle label="Name" name="Toggle" value="false" style="flex-direction: row-reverse; width: 35%; justify-content: flex-start; align-items: flex-end; flex-grow: 1; flex-shrink: 0; flex-basis: 0; padding-left: 0; padding-top: 0; padding-right: 0; padding-bottom: 0; word-spacing: 0; align-content: flex-start; height: 15px; align-self: auto; margin-left: 3px;"/>
+        <ui:Label text="99 / 99" name="Value" style="flex-basis: 0; flex-grow: 1; -unity-text-align: upper-left;"/>
     </ui:VisualElement>
 </ui:UXML>

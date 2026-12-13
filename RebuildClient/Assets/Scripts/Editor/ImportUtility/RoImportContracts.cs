@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using Unity.Properties;
+using UnityEditor;
 using UnityEngine;
 
 namespace Assets.Scripts.ImportUtility
@@ -49,6 +52,11 @@ namespace Assets.Scripts.ImportUtility
         public string name;
     }
 
+    public abstract class RoCatalogList
+    {
+        public abstract IReadOnlyList<RoCatalogEntry> AllEntries { get; }
+    }
+
     [Serializable]
     public class RoImportEntry
     {
@@ -58,8 +66,13 @@ namespace Assets.Scripts.ImportUtility
         public string[] targets;
     }
 
-    public class RoImport
+    public abstract class RoImport
     {
+        protected virtual string CATALOG_PATH => "";
+        protected virtual string TARGET_PATH => "";
+
+        protected virtual string[] AllowedExtensions => Array.Empty<string>();
+
         public string Id { get; protected set; }
         public string DisplayName { get; protected set; }
         public int Count { get; protected set; }
@@ -71,29 +84,216 @@ namespace Assets.Scripts.ImportUtility
         [CreateProperty] public bool Active { get; set; } = false;
         public bool Finished { get; protected set; } = false;
 
-        public virtual int GetProfileResourceCount(RoImportProfile profile)
+        protected IReadOnlyList<RoImportEntry> importPlan;
+
+        #region Import Methods
+        public virtual void PreProcess(RoImportContext context)
         {
-            return profile?.IsFullImport == true ? Count : 0;
+            Finished = false;
+            importPlan = GetImportPlan(context);
         }
 
-        public virtual IReadOnlyList<RoDataFolderEntry> ReadDataFolder(string folderPath)
+        public virtual void Process(RoImportContext context)
         {
-            throw new NotImplementedException();
+            foreach (var file in importPlan)
+            {
+                if (file == null)
+                {
+                    Debug.LogError($"[{DisplayName}] File {file.name} is null.");
+                    Failed++;
+                    continue;
+                }
+
+                if (file.sources.Length == 0)
+                {
+                    Debug.LogWarning($"[{DisplayName}] No files found for {file.name}");
+                    Skipped++;
+                    continue;
+                }
+
+                var anySkipped = false;
+                var anyFailed = false;
+
+                for (var i = 0; i < file.sources.Length; i++)
+                {
+                    var sourcePath = file.sources[i];
+                    var targetPath = file.targets[i];
+
+                    Debug.Log($"[{DisplayName}] Copying {sourcePath} to {targetPath}");
+
+                    Directory.CreateDirectory(Path.GetDirectoryName(targetPath));
+
+                    var status = Utils.Copy(sourcePath, targetPath, context.Force);
+                    switch (status)
+                    {
+                        case RoImportStatus.SUCCESS:
+                            Debug.Log($"[{DisplayName}] Successfully copied {file.name}");
+                            break;
+                        case RoImportStatus.SKIPPED:
+                            Debug.LogWarning($"[{DisplayName}] Skipped copying {file.name}");
+                            anySkipped = true;
+                            break;
+                        case RoImportStatus.FAILED:
+                            Debug.LogError($"[{DisplayName}] Failed to copy {file.name}");
+                            anyFailed = true;
+                            break;
+                    }
+                }
+
+                if (anyFailed)
+                    Failed++;
+                else if (anySkipped)
+                    Skipped++;
+                else
+                    Success++;
+            }
         }
 
-        public virtual IReadOnlyList<RoCatalogEntry> ReadCatalog(string catalogPath)
+        public virtual void PostProcess(RoImportContext context)
         {
-            throw new NotImplementedException();
+            AssetDatabase.Refresh();
         }
 
         public virtual void Import(RoImportContext context)
         {
-            throw new NotImplementedException();
+            Success = 0;
+            Skipped = 0;
+            Failed = 0;
+
+            PreProcess(context);
+            Process(context);
+            PostProcess(context);
+
+            Finished = true;
+            Debug.Log($"[{DisplayName}] {Success} Success, {Skipped} Skipped, {Failed} Failed");
+        }
+        #endregion
+
+        #region Utils
+        protected abstract IReadOnlyList<RoImportEntry> GetImportPlan(RoImportContext context);
+
+        public abstract int GetProfileResourceCount(RoImportProfile profile);
+
+        protected string GetTargetPath(string sourceFolder, string targetFolder, string filePath)
+        {
+            var relativePath = Path.GetRelativePath(sourceFolder, filePath);
+            var targetPath = Path.Combine(targetFolder, relativePath);
+
+            var filename = Path.GetFileNameWithoutExtension(filePath);
+
+            //FIXME do a proper mapping in pre-processing
+            if (filename == "버튼소리")
+            {
+                return targetPath.Replace(filename, "button");
+            }
+
+            return targetPath;
+        }
+        #endregion
+    }
+
+    public abstract class RoImport<TCatalog> : RoImport where TCatalog : RoCatalogList
+    {
+        protected TCatalog Catalog;
+
+        protected abstract string[] GetProfileResources(RoImportProfile profile);
+
+        protected virtual IReadOnlyList<RoDataFolderEntry> ReadDataFolder(string folderPath)
+        {
+            var resouceFolder = Path.Combine(folderPath);
+
+            if (!Directory.Exists(resouceFolder))
+                throw new DirectoryNotFoundException($"The folder '{resouceFolder}' does not exist.");
+
+            var files = Directory.GetFiles(resouceFolder, "*", SearchOption.AllDirectories)
+                .Where(file => AllowedExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
+                .ToArray();
+
+            Debug.Log($"Found {files.Length} files in data folder.");
+
+            return files.Select(file => new RoDataFolderEntry
+            {
+                path = file,
+                filename = Path.GetFileName(file)
+            }).ToArray();
         }
 
-        public virtual void PreProcess(RoImportContext context)
+        protected virtual TCatalog ReadCatalog(string catalogPath)
         {
-            throw new NotImplementedException();
+            if (!File.Exists(catalogPath))
+                throw new FileNotFoundException($"[{DisplayName}] The server catalog is missing.", catalogPath);
+
+            var json = File.ReadAllText(catalogPath);
+            var listing = JsonUtility.FromJson<TCatalog>(json);
+
+            if (listing == null)
+                throw new InvalidDataException($"[{DisplayName}] The catalog could not be parsed.");
+
+            Count = listing.AllEntries.Count;
+
+            Debug.Log($"[{DisplayName}] Catalog contains {Count} entries.");
+
+            return listing;
+        }
+
+        protected override IReadOnlyList<RoImportEntry> GetImportPlan(RoImportContext context)
+        {
+            var requestedIds = GetProfileResources(context.Profile);
+            var catalogById = Catalog.AllEntries.ToLookup(entry => entry.id);
+
+            foreach (var id in requestedIds.Distinct())
+            {
+                if (!catalogById.Contains(id))
+                {
+                    Debug.LogWarning($"[{DisplayName}] Unknown resource id '{id}'.");
+                    Skipped++;
+                }
+            }
+
+            var selectedIds = requestedIds.ToHashSet();
+            var filteredCatalog = context.Profile?.IsFullImport == false ?
+                Catalog.AllEntries
+                    .Where(entry => selectedIds.Contains(entry.id))
+                    .ToArray() :
+                Catalog.AllEntries;
+
+            var dataFiles = ReadDataFolder(context.DataDirectory);
+            var sourceFolder = context.DataDirectory;
+
+            Debug.Log($"[{DisplayName}] Requested {requestedIds.Length} Catalog {filteredCatalog.Count}");
+
+            var importPlan = new List<RoImportEntry>();
+            foreach (var catalogEntry in filteredCatalog)
+            {
+                var matchingFiles = dataFiles
+                    .Where(file => string.Equals(
+                        Path.GetFileNameWithoutExtension(file.filename),
+                        catalogEntry.name,
+                        StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+                importPlan.Add(new RoImportEntry
+                {
+                    id = catalogEntry.id,
+                    name = catalogEntry.name,
+                    sources = matchingFiles
+                        .Select(file => file.path)
+                        .ToArray(),
+                    targets = matchingFiles
+                        .Select(file => GetTargetPath(sourceFolder, TARGET_PATH, file.path))
+                        .ToArray()
+                });
+            }
+
+            return importPlan.ToArray();
+        }
+
+        public override int GetProfileResourceCount(RoImportProfile profile)
+        {
+            if (profile?.IsFullImport == true)
+                return Count;
+
+            var selectedIds = (GetProfileResources(profile) ?? Array.Empty<string>()).ToHashSet();
+            return Catalog.AllEntries.Count(entry => selectedIds.Contains(entry.id));
         }
     }
 
@@ -109,6 +309,13 @@ namespace Assets.Scripts.ImportUtility
         }
 
         [CreateProperty]
-        public string Text => $"{profileCount} / {totalCount} ({(float)profileCount / totalCount * 100}%)";
+        public string Text
+        {
+            get
+            {
+                var perc = totalCount > 0 ? (float)profileCount / totalCount * 100 : 0;
+                return $"{profileCount} / {totalCount} ({perc}%)";
+            }
+        }
     }
 }

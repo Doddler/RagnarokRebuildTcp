@@ -8,6 +8,7 @@ namespace Assets.Scripts.ImportUtility
     public class RoProfileResources
     {
         public string[] audios;
+        public string[] icons;
     }
 
     [Serializable]

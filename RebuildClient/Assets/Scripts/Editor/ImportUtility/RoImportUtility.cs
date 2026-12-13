@@ -95,6 +95,7 @@ namespace Assets.Scripts.ImportUtility
             Importers = new List<RoImport>
             {
                 new AudioImport(),
+                new IconImport(),
             };
         }
 

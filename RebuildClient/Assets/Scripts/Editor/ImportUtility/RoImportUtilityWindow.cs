@@ -114,21 +114,17 @@ namespace Assets.Scripts.ImportUtility
                 var row = importerRowDocument.Instantiate();
                 var toggle = row.Q<Toggle>("Toggle");
                 var message = row.Q<Label>("Value");
-                importerList.Add(row);
 
-                SetDataBinding(toggle, importer, "value", nameof(importer.Active), BindingMode.TwoWay);
-
+                toggle.label = importer.DisplayName;
                 var selectedProfile = importUtility.Context.Profile;
                 var countDisplay = new RoImportCountDisplay(
                     importer.GetProfileResourceCount(selectedProfile),
                     importer.Count);
 
-                SetDataBinding(
-                    message,
-                    countDisplay,
-                    "text",
-                    nameof(RoImportCountDisplay.Text),
-                    BindingMode.ToTarget);
+                importerList.Add(row);
+
+                SetDataBinding(toggle, importer, "value", nameof(importer.Active), BindingMode.TwoWay);
+                SetDataBinding(message, countDisplay, "text", nameof(RoImportCountDisplay.Text), BindingMode.ToTarget);
             }
         }
 
