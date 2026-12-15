@@ -2,35 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using Unity.Properties;
 using UnityEditor;
 using UnityEngine;
 
 namespace Assets.Scripts.ImportUtility
 {
-    public enum RoImportStatus
-    {
-        SUCCESS,
-        SKIPPED,
-        PARTIAL,
-        FAILED,
-    }
-
-    [Serializable]
-    public sealed class RoImportContext
-    {
-        public string DataDirectory { get; }
-        public RoImportProfile Profile { get; set; }
-        [CreateProperty] public bool Force { get; set; }
-
-        public RoImportContext(string dataDirectory, RoImportProfile profile, bool force)
-        {
-            DataDirectory = dataDirectory;
-            Profile = profile;
-            Force = force;
-        }
-    }
-
     public sealed class RoImportResult
     {
         public readonly int Success = 0;
@@ -50,6 +28,7 @@ namespace Assets.Scripts.ImportUtility
     {
         public string id;
         public string name;
+        public string enName;
     }
 
     public abstract class RoCatalogList
@@ -119,8 +98,6 @@ namespace Assets.Scripts.ImportUtility
                     var sourcePath = file.sources[i];
                     var targetPath = file.targets[i];
 
-                    Debug.Log($"[{DisplayName}] Copying {sourcePath} to {targetPath}");
-
                     Directory.CreateDirectory(Path.GetDirectoryName(targetPath));
 
                     var status = Utils.Copy(sourcePath, targetPath, context.Force);
@@ -174,20 +151,29 @@ namespace Assets.Scripts.ImportUtility
 
         public abstract int GetProfileResourceCount(RoImportProfile profile);
 
-        protected string GetTargetPath(string sourceFolder, string targetFolder, string filePath)
+        protected string GetTargetPath(string sourceFolder, string targetFolder, string filePath, RoCatalogEntry catalogEntry)
         {
             var relativePath = Path.GetRelativePath(sourceFolder, filePath);
-            var targetPath = Path.Combine(targetFolder, relativePath);
+            var pathSegments = relativePath.Split(
+                new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                StringSplitOptions.RemoveEmptyEntries);
 
-            var filename = Path.GetFileNameWithoutExtension(filePath);
-
-            //FIXME do a proper mapping in pre-processing
-            if (filename == "버튼소리")
+            for (var i = 0; i < pathSegments.Length; i++)
             {
-                return targetPath.Replace(filename, "button");
+                var segment = pathSegments[i];
+                var extension = Path.GetExtension(segment);
+                var stem = Path.GetFileNameWithoutExtension(segment);
+                var translated = RoImportMapping.Instance.GetEnglish(stem);
+
+                // The catalog translation is authoritative for the imported file name.
+                if (i == pathSegments.Length - 1 && !string.IsNullOrEmpty(catalogEntry?.enName))
+                    translated = catalogEntry.enName;
+
+                if (!string.IsNullOrEmpty(translated))
+                    pathSegments[i] = translated + extension;
             }
 
-            return targetPath;
+            return Path.Combine(new[] { targetFolder }.Concat(pathSegments).ToArray());
         }
         #endregion
     }
@@ -209,12 +195,11 @@ namespace Assets.Scripts.ImportUtility
                 .Where(file => AllowedExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
                 .ToArray();
 
-            Debug.Log($"Found {files.Length} files in data folder.");
-
             return files.Select(file => new RoDataFolderEntry
             {
                 path = file,
-                filename = Path.GetFileName(file)
+                filename = Path.GetFileNameWithoutExtension(file)
+                    .Normalize(NormalizationForm.FormC)
             }).ToArray();
         }
 
@@ -229,9 +214,13 @@ namespace Assets.Scripts.ImportUtility
             if (listing == null)
                 throw new InvalidDataException($"[{DisplayName}] The catalog could not be parsed.");
 
-            Count = listing.AllEntries.Count;
+            foreach (var entry in listing.AllEntries)
+            {
+                if (entry?.name != null)
+                    entry.name = entry.name.Normalize(NormalizationForm.FormC);
+            }
 
-            Debug.Log($"[{DisplayName}] Catalog contains {Count} entries.");
+            Count = listing.AllEntries.Count;
 
             return listing;
         }
@@ -257,20 +246,19 @@ namespace Assets.Scripts.ImportUtility
                     .ToArray() :
                 Catalog.AllEntries;
 
-            var dataFiles = ReadDataFolder(context.DataDirectory);
             var sourceFolder = context.DataDirectory;
-
-            Debug.Log($"[{DisplayName}] Requested {requestedIds.Length} Catalog {filteredCatalog.Count}");
+            var dataFiles = ReadDataFolder(sourceFolder);
 
             var importPlan = new List<RoImportEntry>();
             foreach (var catalogEntry in filteredCatalog)
             {
                 var matchingFiles = dataFiles
                     .Where(file => string.Equals(
-                        Path.GetFileNameWithoutExtension(file.filename),
+                        file.filename,
                         catalogEntry.name,
                         StringComparison.OrdinalIgnoreCase))
                     .ToArray();
+
                 importPlan.Add(new RoImportEntry
                 {
                     id = catalogEntry.id,
@@ -279,7 +267,7 @@ namespace Assets.Scripts.ImportUtility
                         .Select(file => file.path)
                         .ToArray(),
                     targets = matchingFiles
-                        .Select(file => GetTargetPath(sourceFolder, TARGET_PATH, file.path))
+                        .Select(file => GetTargetPath(sourceFolder, TARGET_PATH, file.path, catalogEntry))
                         .ToArray()
                 });
             }
@@ -314,7 +302,7 @@ namespace Assets.Scripts.ImportUtility
             get
             {
                 var perc = totalCount > 0 ? (float)profileCount / totalCount * 100 : 0;
-                return $"{profileCount} / {totalCount} ({perc}%)";
+                return $"{profileCount} / {totalCount} ({perc:0.00}%)";
             }
         }
     }

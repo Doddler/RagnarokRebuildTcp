@@ -19,7 +19,7 @@ namespace Assets.Scripts.ImportUtility
             try
             {
                 if (force || !File.Exists(destination))
-                    File.Copy(source, destination);
+                    File.Copy(source, destination, force);
                 else
                     return RoImportStatus.SKIPPED;
             }

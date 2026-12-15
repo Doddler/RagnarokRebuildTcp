@@ -45,8 +45,8 @@ namespace Assets.Scripts.ImportUtility
 
         public void Setup()
         {
+            RoImportMapping.Instance.ReadFromJson("Assets/ImportMapping.json");
             RegisterImporters();
-
             LoadProfiles();
 
             Context = new RoImportContext(
