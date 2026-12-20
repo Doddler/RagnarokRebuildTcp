@@ -9,70 +9,48 @@ using UnityEngine;
 
 namespace Assets.Scripts.ImportUtility
 {
-    public sealed class RoImportResult
-    {
-        public readonly int Success = 0;
-        public readonly int Skipped = 0;
-        public readonly int Failed = 0;
-    }
-
-    [Serializable]
-    public class RoDataFolderEntry
-    {
-        public string filename;
-        public string path;
-    }
-
-    [Serializable]
-    public class RoCatalogEntry
-    {
-        public string id;
-        public string name;
-        public string enName;
-    }
-
-    public abstract class RoCatalogList
-    {
-        public abstract IReadOnlyList<RoCatalogEntry> AllEntries { get; }
-    }
-
-    [Serializable]
-    public class RoImportEntry
-    {
-        public string id;
-        public string name;
-        public string[] sources;
-        public string[] targets;
-    }
-
     public abstract class RoImport
     {
-        protected virtual string CATALOG_PATH => "";
-        protected virtual string TARGET_PATH => "";
-
-        protected virtual string[] AllowedExtensions => Array.Empty<string>();
-
         public string Id { get; protected set; }
         public string DisplayName { get; protected set; }
+
+        protected string CatalogPath;
+        protected string[] BasePaths;
+        protected string TargetPath;
+        protected string[] AllowedExtensions;
+
         public int Count { get; protected set; }
 
         public int Success { get; protected set; } = 0;
         public int Skipped { get; protected set; } = 0;
         public int Failed { get; protected set; } = 0;
 
-        [CreateProperty] public bool Active { get; set; } = false;
+        [CreateProperty] public bool Active = false;
         public bool Finished { get; protected set; } = false;
 
-        protected IReadOnlyList<RoImportEntry> importPlan;
 
-        #region Import Methods
-        public virtual void PreProcess(RoImportContext context)
+        public RoImport(string displayName, string catalogPath, string[] basePaths, string targetPath, string[] allowedExtensions)
         {
-            Finished = false;
-            importPlan = GetImportPlan(context);
+            Id = displayName.ToLower();
+            DisplayName = displayName;
+            CatalogPath = catalogPath;
+            BasePaths = basePaths;
+            TargetPath = targetPath;
+            AllowedExtensions = allowedExtensions;
         }
 
-        public virtual void Process(RoImportContext context)
+
+        protected abstract IReadOnlyList<RoImportEntry> GetImportPlan(RoImportContext context);
+        public abstract int GetProfileResourceCount(RoImportProfile profile);
+
+
+        public virtual IReadOnlyList<RoImportEntry> PreProcess(RoImportContext context)
+        {
+            Finished = false;
+            return GetImportPlan(context);
+        }
+
+        public virtual void Process(RoImportContext context, IReadOnlyList<RoImportEntry> importPlan)
         {
             foreach (var file in importPlan)
             {
@@ -126,7 +104,7 @@ namespace Assets.Scripts.ImportUtility
             }
         }
 
-        public virtual void PostProcess(RoImportContext context)
+        public virtual void PostProcess(RoImportContext context, IReadOnlyList<RoImportEntry> importPlan)
         {
             AssetDatabase.Refresh();
         }
@@ -137,70 +115,67 @@ namespace Assets.Scripts.ImportUtility
             Skipped = 0;
             Failed = 0;
 
-            PreProcess(context);
-            Process(context);
-            PostProcess(context);
+            var importPlan = PreProcess(context);
+            Process(context, importPlan);
+            PostProcess(context, importPlan);
 
             Finished = true;
             Debug.Log($"[{DisplayName}] {Success} Success, {Skipped} Skipped, {Failed} Failed");
         }
-        #endregion
-
-        #region Utils
-        protected abstract IReadOnlyList<RoImportEntry> GetImportPlan(RoImportContext context);
-
-        public abstract int GetProfileResourceCount(RoImportProfile profile);
-
-        protected string GetTargetPath(string sourceFolder, string targetFolder, string filePath, RoCatalogEntry catalogEntry)
-        {
-            var relativePath = Path.GetRelativePath(sourceFolder, filePath);
-            var pathSegments = relativePath.Split(
-                new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
-                StringSplitOptions.RemoveEmptyEntries);
-
-            for (var i = 0; i < pathSegments.Length; i++)
-            {
-                var segment = pathSegments[i];
-                var extension = Path.GetExtension(segment);
-                var stem = Path.GetFileNameWithoutExtension(segment);
-                var translated = RoImportMapping.Instance.GetEnglish(stem);
-
-                // The catalog translation is authoritative for the imported file name.
-                if (i == pathSegments.Length - 1 && !string.IsNullOrEmpty(catalogEntry?.enName))
-                    translated = catalogEntry.enName;
-
-                if (!string.IsNullOrEmpty(translated))
-                    pathSegments[i] = translated + extension;
-            }
-
-            return Path.Combine(new[] { targetFolder }.Concat(pathSegments).ToArray());
-        }
-        #endregion
     }
 
     public abstract class RoImport<TCatalog> : RoImport where TCatalog : RoCatalogList
     {
+        protected IReadOnlyList<RoDataFolderEntry> DataFiles;
         protected TCatalog Catalog;
+
 
         protected abstract string[] GetProfileResources(RoImportProfile profile);
 
-        protected virtual IReadOnlyList<RoDataFolderEntry> ReadDataFolder(string folderPath)
+
+        public RoImport(string displayName, string catalogPath, string[] basePaths, string targetPath, string[] allowedExtensions) :
+            base(displayName, catalogPath, basePaths, targetPath, allowedExtensions)
         {
-            var resouceFolder = Path.Combine(folderPath);
+            Catalog = ReadCatalog(catalogPath);
+        }
 
-            if (!Directory.Exists(resouceFolder))
-                throw new DirectoryNotFoundException($"The folder '{resouceFolder}' does not exist.");
+        public void RefreshImportData()
+        {
+            // DataFiles = ReadDataFolder(BasePath, );
+            Catalog = ReadCatalog(CatalogPath);
+        }
 
-            var files = Directory.GetFiles(resouceFolder, "*", SearchOption.AllDirectories)
-                .Where(file => AllowedExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
-                .ToArray();
+        protected virtual IReadOnlyList<RoDataFolderEntry> ReadDataFolder(string dataPath, string[] subFolders)
+        {
+            var allFiles = new List<RoDataFolderEntry>();
 
-            return files.Select(file => new RoDataFolderEntry
+            foreach (var folder in subFolders)
             {
-                path = file,
-                filename = Path.GetFileNameWithoutExtension(file)
-                    .Normalize(NormalizationForm.FormC)
-            }).ToArray();
+                var resouceFolder = Path.Combine(dataPath, folder);
+
+                if (!Directory.Exists(resouceFolder))
+                {
+                    Debug.LogWarning($"[{DisplayName}] The folder '{resouceFolder}' does not exist.");
+                    continue;
+                }
+
+                var files = Directory.GetFiles(resouceFolder, "*", SearchOption.AllDirectories)
+                    .Where(file => AllowedExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
+                    .ToArray();
+
+                foreach (var file in files)
+                {
+                    allFiles.Add(new RoDataFolderEntry
+                    {
+                        path = file,
+                        filename = Path.GetFileNameWithoutExtension(file)
+                            .Normalize(NormalizationForm.FormC)
+                    });
+                }
+            }
+
+            Debug.Log($"[{DisplayName}] Found {allFiles.Count} data files.");
+            return allFiles;
         }
 
         protected virtual TCatalog ReadCatalog(string catalogPath)
@@ -247,7 +222,7 @@ namespace Assets.Scripts.ImportUtility
                 Catalog.AllEntries;
 
             var sourceFolder = context.DataDirectory;
-            var dataFiles = ReadDataFolder(sourceFolder);
+            var dataFiles = ReadDataFolder(sourceFolder, BasePaths); //FIXME is here the best place?
 
             var importPlan = new List<RoImportEntry>();
             foreach (var catalogEntry in filteredCatalog)
@@ -267,7 +242,7 @@ namespace Assets.Scripts.ImportUtility
                         .Select(file => file.path)
                         .ToArray(),
                     targets = matchingFiles
-                        .Select(file => GetTargetPath(sourceFolder, TARGET_PATH, file.path, catalogEntry))
+                        .Select(file => GetTargetPath(sourceFolder, TargetPath, file.path, catalogEntry))
                         .ToArray()
                 });
             }
@@ -283,6 +258,62 @@ namespace Assets.Scripts.ImportUtility
             var selectedIds = (GetProfileResources(profile) ?? Array.Empty<string>()).ToHashSet();
             return Catalog.AllEntries.Count(entry => selectedIds.Contains(entry.id));
         }
+
+        protected string GetTargetPath(string sourceFolder, string targetFolder, string filePath, RoCatalogEntry catalogEntry)
+        {
+            var relativePath = Path.GetRelativePath(sourceFolder, filePath);
+            var pathSegments = relativePath.Split(
+                new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                StringSplitOptions.RemoveEmptyEntries);
+
+            for (var i = 0; i < pathSegments.Length; i++)
+            {
+                var segment = pathSegments[i];
+                var extension = Path.GetExtension(segment);
+                var stem = Path.GetFileNameWithoutExtension(segment);
+                var translated = RoImportMapping.Instance.GetEnglish(stem);
+
+                // The catalog translation is authoritative for the imported file name.
+                if (i == pathSegments.Length - 1 && !string.IsNullOrEmpty(catalogEntry?.enName))
+                    translated = catalogEntry.enName;
+
+                if (!string.IsNullOrEmpty(translated))
+                    pathSegments[i] = translated + extension;
+            }
+
+            return Path.Combine(new[] { targetFolder }.Concat(pathSegments).ToArray());
+        }
+    }
+
+
+    #region Structures
+    [Serializable]
+    public class RoDataFolderEntry
+    {
+        public string filename;
+        public string path;
+    }
+
+    [Serializable]
+    public class RoCatalogEntry
+    {
+        public string id;
+        public string name;
+        public string enName;
+    }
+
+    public abstract class RoCatalogList
+    {
+        public abstract IReadOnlyList<RoCatalogEntry> AllEntries { get; }
+    }
+
+    [Serializable]
+    public class RoImportEntry
+    {
+        public string id;
+        public string name;
+        public string[] sources;
+        public string[] targets;
     }
 
     public sealed class RoImportCountDisplay
@@ -306,4 +337,5 @@ namespace Assets.Scripts.ImportUtility
             }
         }
     }
+    #endregion
 }
