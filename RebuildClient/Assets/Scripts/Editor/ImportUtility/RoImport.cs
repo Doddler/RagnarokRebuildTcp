@@ -56,14 +56,14 @@ namespace Assets.Scripts.ImportUtility
             {
                 if (file == null)
                 {
-                    Debug.LogError($"[{DisplayName}] File {file.name} is null.");
+                    Debug.LogError($"[{DisplayName}] File '{file.name}' is null.");
                     Failed++;
                     continue;
                 }
 
                 if (file.sources.Length == 0)
                 {
-                    Debug.LogWarning($"[{DisplayName}] No files found for {file.name}");
+                    Debug.LogWarning($"[{DisplayName}] No files found for '{file.name}'");
                     Skipped++;
                     continue;
                 }
@@ -82,14 +82,14 @@ namespace Assets.Scripts.ImportUtility
                     switch (status)
                     {
                         case RoImportStatus.SUCCESS:
-                            Debug.Log($"[{DisplayName}] Successfully copied {file.name}");
+                            Debug.Log($"[{DisplayName}] Successfully copied {targetPath}");
                             break;
                         case RoImportStatus.SKIPPED:
-                            Debug.LogWarning($"[{DisplayName}] Skipped copying {file.name}");
+                            Debug.LogWarning($"[{DisplayName}] Skipped copying {targetPath}");
                             anySkipped = true;
                             break;
                         case RoImportStatus.FAILED:
-                            Debug.LogError($"[{DisplayName}] Failed to copy {file.name}");
+                            Debug.LogError($"[{DisplayName}] Failed to copy {targetPath}");
                             anyFailed = true;
                             break;
                     }
@@ -124,8 +124,12 @@ namespace Assets.Scripts.ImportUtility
         }
     }
 
-    public abstract class RoImport<TCatalog> : RoImport where TCatalog : RoCatalogList
+    public abstract class RoImport<TConfig, TCatalog> : RoImport
+        where TConfig : RoImportConfig, new()
+        where TCatalog : RoCatalogList
     {
+        protected static TConfig Config = new();
+
         protected IReadOnlyList<RoDataFolderEntry> DataFiles;
         protected TCatalog Catalog;
 
@@ -133,10 +137,15 @@ namespace Assets.Scripts.ImportUtility
         protected abstract string[] GetProfileResources(RoImportProfile profile);
 
 
-        public RoImport(string displayName, string catalogPath, string[] basePaths, string targetPath, string[] allowedExtensions) :
-            base(displayName, catalogPath, basePaths, targetPath, allowedExtensions)
+        public RoImport() : base(
+            Config.DisplayName,
+            Config.CatalogPath,
+            Config.BasePaths,
+            Config.TargetPath,
+            Config.AllowedExtensions
+        )
         {
-            Catalog = ReadCatalog(catalogPath);
+            Catalog = ReadCatalog(Config.CatalogPath);
         }
 
         public void RefreshImportData()
@@ -285,8 +294,15 @@ namespace Assets.Scripts.ImportUtility
         }
     }
 
-
     #region Structures
+    public enum RoImportStatus
+    {
+        SUCCESS,
+        SKIPPED,
+        PARTIAL,
+        FAILED,
+    }
+
     [Serializable]
     public class RoDataFolderEntry
     {

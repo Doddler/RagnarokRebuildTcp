@@ -4,18 +4,8 @@ using System.Linq;
 
 namespace Assets.Scripts.ImportUtility
 {
-    public class IconImport : RoImport<IconList>
+    public class IconImport : RoImport<IconConfig, IconList>
     {
-        public IconImport(string displayName, string catalogPath, string[] basePaths, string targetPath, string[] allowedExtensions)
-            : base(
-                displayName,
-                catalogPath,
-                basePaths,
-                targetPath,
-                allowedExtensions)
-        {
-        }
-
         protected override string[] GetProfileResources(RoImportProfile profile)
         {
             return profile?.resources?.icons ?? Array.Empty<string>();

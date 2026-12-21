@@ -9,6 +9,7 @@ namespace Assets.Scripts.ImportUtility
     {
         public string[] audios;
         public string[] icons;
+        public string[] sprites;
     }
 
     [Serializable]

@@ -94,18 +94,13 @@ namespace Assets.Scripts.ImportUtility
         {
             Importers = new List<RoImport>
             {
-                new AudioImport(
-                    "Audio",
-                    "Assets/StreamingAssets/ClientConfigGenerated/V2/audios.json",
-                    new[] { "wav" },
-                    "Assets/Imported/Sounds",
-                    new[] { ".wav", ".ogg" }),
-                new IconImport(
-                    "Icon",
-                    "Assets/StreamingAssets/ClientConfigGenerated/V2/icons2.json",
-                    new[] { "texture/유저인터페이스/item", "texture/유저인터페이스/collection" },
-                    "Assets/Imported/Icons",
-                    new[] { ".bmp" }),
+                // TODO finish importers
+                new AudioImport(),
+                // new EffectImport(),
+                new IconImport(),
+                // new MapImport(),
+                // new MiscImport()
+                // new SpriteImport(),
             };
         }
 

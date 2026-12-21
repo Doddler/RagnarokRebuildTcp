@@ -17,18 +17,8 @@ namespace Assets.Scripts.ImportUtility
                 .ToArray();
     }
 
-    public class AudioImport : RoImport<AudioListing>
+    public class AudioImport : RoImport<AudioConfig, AudioListing>
     {
-        public AudioImport(string displayName, string catalogPath, string[] basePaths, string targetPath, string[] allowedExtensions)
-            : base(
-                displayName,
-                catalogPath,
-                basePaths,
-                targetPath,
-                allowedExtensions)
-        {
-        }
-
         protected override string[] GetProfileResources(RoImportProfile profile)
         {
             return profile?.resources?.audios ?? Array.Empty<string>();
