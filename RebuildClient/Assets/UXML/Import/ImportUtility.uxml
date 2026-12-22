@@ -1,0 +1,42 @@
+<ui:UXML xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" noNamespaceSchemaLocation="../../UIElementsSchema/UIElements.xsd" editor-extension-mode="True">
+    <ui:Template name="ImporterRow" src="project://database/Assets/UXML/Import/ImporterRow.uxml?fileID=9197481963319205126&amp;guid=200e79d350b3044aeae30deef4478588&amp;type=3#ImporterRow"/>
+    <ui:Template name="ReportRow" src="project://database/Assets/UXML/Import/ReportRow.uxml?fileID=9197481963319205126&amp;guid=c682264b9629e4ecea9e0b0d046ac7ce&amp;type=3#ReportRow"/>
+    <Style src="project://database/Assets/Styles/ImportUtility.uss?fileID=7433441132597879392&amp;guid=a1bc81b32e5e144a49a9811ae1941c15&amp;type=3#ImportUtility"/>
+    <ui:VisualElement name="root" style="flex-grow: 1;">
+        <ui:Button text="Locate Data Folder" name="data-path-picker"/>
+        <ui:VisualElement name="data-path-label" style="flex-grow: 0; align-content: flex-start; align-items: flex-start; flex-direction: row; justify-content: flex-start; aspect-ratio: auto; flex-shrink: 0;">
+            <ui:Label text="Data Folder:" name="Label" class="unity-base-field__label" style="width: 35%; flex-basis: auto; flex-grow: 0;"/>
+            <ui:Label text="/Folder/Subfolder/data/asdasdasdasdasdasdasd" name="Value" class="unity-base-field__label" style="width: auto; text-overflow: ellipsis; flex-grow: 1; flex-wrap: nowrap; max-width: none; flex-basis: 0; flex-shrink: 0; margin-right: 0; min-width: auto;"/>
+        </ui:VisualElement>
+        <ui:Button text="Locate Profiles Folder" name="profile-path-picker"/>
+        <ui:VisualElement name="profile-path-label" style="flex-grow: 0; align-content: flex-start; align-items: flex-start; flex-direction: row; justify-content: flex-start; aspect-ratio: auto; align-self: auto; width: auto; flex-shrink: 0;">
+            <ui:Label text="Profiles Folder:" name="Label" class="unity-base-field__label" style="width: 35%;"/>
+            <ui:Label text="/Folder/Subfolder/data" name="Value" style="flex-basis: 0; flex-grow: 1; text-overflow: ellipsis; padding-top: 2px;"/>
+        </ui:VisualElement>
+        <ui:DropdownField label="Profiles" choices="" name="profile-dropdown" index="0" style="justify-content: space-between; flex-direction: row;"/>
+        <ui:VisualElement name="description-label" style="flex-grow: 0; align-content: flex-start; align-items: flex-start; flex-direction: row; justify-content: flex-start; aspect-ratio: auto; margin-top: 1px; margin-right: 3px; margin-bottom: 1px; margin-left: 3px; flex-shrink: 0;">
+            <ui:Label text="Description:" class="unity-base-field__label" style="width: auto; min-width: 120px; margin-top: 2px; margin-right: 2px; margin-left: 2px; padding-left: 0; -unity-text-align: upper-left; white-space: nowrap; text-overflow: ellipsis;"/>
+            <ui:Label text="Profile Description" name="profile-desc" class="unity-base-field__label"/>
+        </ui:VisualElement>
+        <ui:Toggle name="force-toggle" label="Force Import:" value="false" text="" style="flex-grow: 0; flex-basis: auto; flex-direction: row; justify-content: flex-start; align-items: stretch; align-content: flex-start;"/>
+        <ui:VisualElement name="importer-label" style="flex-grow: 0; align-content: flex-start; align-items: flex-start; flex-direction: row; justify-content: flex-start; aspect-ratio: auto; margin-top: 1px; margin-right: 3px; margin-bottom: 1px; margin-left: 3px; flex-shrink: 0;">
+            <ui:Label text="Importer" class="row-item" style="width: 35%;"/>
+            <ui:Label text="Resources" class="row-item"/>
+        </ui:VisualElement>
+        <ui:ScrollView name="importer-list" style="max-height: 120px; background-color: rgba(0, 0, 0, 0); border-top-width: 0; border-right-width: 0; border-bottom-width: 0; border-left-width: 0; margin-top: 1px; margin-right: 6px; margin-bottom: 1px; margin-left: 6px; padding-top: 1px; padding-right: 0; padding-bottom: 1px; padding-left: 0; border-left-color: rgb(48, 48, 48); border-right-color: rgb(48, 48, 48); border-top-color: rgb(48, 48, 48); border-bottom-color: rgb(48, 48, 48); border-top-left-radius: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; border-bottom-left-radius: 0; min-height: 66px;">
+            <ui:Instance template="ImporterRow" style="min-height: auto; max-height: none; height: initial;"/>
+        </ui:ScrollView>
+        <ui:VisualElement name="buttons" style="flex-grow: 0; align-content: flex-start; align-items: flex-start; flex-direction: row; justify-content: flex-start; aspect-ratio: auto; margin-top: 1px; margin-right: 3px; margin-bottom: 1px; margin-left: 3px; flex-shrink: 0;">
+            <ui:Button text="Unselect All" name="unselect-button" style="flex-grow: 1; flex-basis: 0; border-top-left-radius: 3px; border-top-right-radius: 3px; border-bottom-right-radius: 3px; border-bottom-left-radius: 3px;"/>
+            <ui:Button text="Select All" name="select-button" style="flex-grow: 1; flex-basis: 0;"/>
+        </ui:VisualElement>
+        <ui:VisualElement name="buttons" class="horizontal-row" style="flex-grow: 0; align-content: flex-start; align-items: flex-start; flex-direction: row; justify-content: flex-start; aspect-ratio: auto; margin-top: 1px; margin-right: 3px; margin-bottom: 1px; margin-left: 3px; flex-shrink: 0; flex-basis: auto;">
+            <ui:Button text="Refresh Profiles" name="refresh-button" class="row-item" style="flex-grow: 1; flex-shrink: 0; flex-basis: 0;"/>
+            <ui:Button text="Import" name="import-button" class="row-item" style="flex-grow: 1; flex-shrink: 0; flex-basis: 0;"/>
+        </ui:VisualElement>
+        <ui:VisualElement name="log-panel" style="flex-grow: 0; margin-top: 0; margin-right: 0; margin-bottom: 0; margin-left: 0; bottom: auto; flex-direction: column; flex-shrink: 0;"/>
+        <ui:ScrollView name="report-list">
+            <ui:Instance template="ReportRow" style="padding-left: 0; margin-bottom: 0;"/>
+        </ui:ScrollView>
+    </ui:VisualElement>
+</ui:UXML>

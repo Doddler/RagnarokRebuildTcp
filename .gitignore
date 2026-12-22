@@ -125,3 +125,8 @@ Other/RoWikiGenerator/Microsoft.CodeAnalysis.Razor.Compiler/
 RebuildClient/Assets/StreamingAssets/ClientConfigGenerated/
 RebuildClient/Assets/Textures/Import/
 Recordings/
+
+RebuildClient/Assets/Imported/
+RebuildClient/UIElementsSchema/
+
+.DS_Store
