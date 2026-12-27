@@ -85,6 +85,7 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         public bool InUse;
         public bool Written;
         public bool Hidden;
+        public bool Visible;
         public Texture2D Atlas;
         public SpriteAtlasRegion Region;
         public int[] Slots;
@@ -108,6 +109,8 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
     private int _entryHighWater;
 
     private int[] _sortValues = new int[InitialEntryCapacity];
+    private int _sortedCount;
+    private bool _indicesDirty;
     private EntrySortComparer _entrySortComparer;
 
     private sealed class EntrySortComparer : IComparer<int>
@@ -183,6 +186,8 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         for (var i = 0; i < _entryHighWater; i++)
             _entries[i] = default;
         _entryHighWater = 0;
+        _sortedCount = 0;
+        _indicesDirty = false;
         _freeEntries.Clear();
 
         _atlasArray?.Dispose();
@@ -346,6 +351,7 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
             if (_atlasArray != null && entry.Atlas != null)
                 _atlasArray.Release(entry.Atlas);
             _entries[handle.EntryId] = default;
+            _sortedCount = 0;
             _entrySeq[handle.EntryId]++;
             _freeEntries.Push(handle.EntryId);
         }
@@ -484,6 +490,7 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         }
 
         entry.SlotCount = newCount;
+        _indicesDirty = true;
         return true;
     }
 
@@ -516,6 +523,7 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         _mesh.SetVertexBufferParams(_quadCapacity * VertsPerQuad, VertexAttributes);
         _mesh.SetIndexBufferParams(_quadCapacity * IndicesPerQuad, IndexFormat.UInt16);
 
+        _indicesDirty = true;
         _dirtyMin = 0;
         _dirtyMax = _quadAllocated - 1;
     }
@@ -632,54 +640,31 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
 
             SyncBatchedTransforms();
 
-            int sortCount = 0;
+            int visibleCount = 0;
             using (_markerCullCollect.Auto())
             {
                 for (var i = 0; i < _entryHighWater; i++)
                 {
                     ref var entry = ref _entries[i];
-                    if (!entry.InUse || !entry.Written || entry.Hidden) continue;
-
-                    if (haveFrustum && IsCulled(entry.CullCenter, entry.Radius))
-                        continue;
+                    entry.Visible = entry.InUse && entry.Written && !entry.Hidden
+                        && (!haveFrustum || !IsCulled(entry.CullCenter, entry.Radius));
+                    if (!entry.Visible) continue;
 
                     entry.SortDepth = useSortAxis
                         ? Vector3.Dot(entry.RootPos - camPos, sortAxis)
                         : (entry.RootPos - camPos).magnitude;
-                    _sortValues[sortCount] = i;
-                    sortCount++;
+                    visibleCount++;
                 }
             }
 
-            if (sortCount == 0)
+            if (visibleCount == 0)
             {
                 _batchRenderer.enabled = false;
                 return;
             }
 
-            using (_markerSort.Auto())
-                Array.Sort(_sortValues, 0, sortCount, _entrySortComparer);
-
-            int indexCount = 0;
-            using (_markerBuildIndices.Auto())
-            {
-                for (var s = 0; s < sortCount; s++)
-                {
-                    ref var sorted = ref _entries[_sortValues[s]];
-                    var slots = sorted.Slots;
-                    for (var q = 0; q < sorted.SlotCount; q++)
-                    {
-                        int vb = slots[q] * VertsPerQuad;
-                        _indices[indexCount + 0] = (ushort)(vb + 0);
-                        _indices[indexCount + 1] = (ushort)(vb + 1);
-                        _indices[indexCount + 2] = (ushort)(vb + 2);
-                        _indices[indexCount + 3] = (ushort)(vb + 1);
-                        _indices[indexCount + 4] = (ushort)(vb + 3);
-                        _indices[indexCount + 5] = (ushort)(vb + 2);
-                        indexCount += IndicesPerQuad;
-                    }
-                }
-            }
+            UpdateDrawOrder(visibleCount);
+            int indexCount = _indicesDirty ? BuildIndices() : 0;
 
             using (_markerUploadMesh.Auto())
             {
@@ -692,12 +677,68 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
                     _dirtyMax = int.MinValue;
                 }
 
-                _mesh.SetIndexBufferData(_indices, 0, 0, indexCount, FastUpdate);
-                _mesh.SetSubMesh(0, new SubMeshDescriptor(0, indexCount), FastUpdate);
+                if (indexCount > 0)
+                {
+                    _mesh.SetIndexBufferData(_indices, 0, 0, indexCount, FastUpdate);
+                    _mesh.SetSubMesh(0, new SubMeshDescriptor(0, indexCount), FastUpdate);
+                    _indicesDirty = false;
+                }
             }
 
             _batchRenderer.enabled = true;
         }
+    }
+
+    private void UpdateDrawOrder(int visibleCount)
+    {
+        using var _ = _markerSort.Auto();
+        if (IsDrawOrderValid(visibleCount)) return;
+
+        _sortedCount = 0;
+        for (int i = 0; i < _entryHighWater; i++)
+        {
+            if (_entries[i].Visible)
+                _sortValues[_sortedCount++] = i;
+        }
+
+        Array.Sort(_sortValues, 0, _sortedCount, _entrySortComparer);
+        _indicesDirty = true;
+    }
+
+    private bool IsDrawOrderValid(int visibleCount)
+    {
+        if (visibleCount != _sortedCount) return false;
+
+        for (int i = 0; i < visibleCount; i++)
+        {
+            int id = _sortValues[i];
+            if (!_entries[id].Visible) return false;
+            if (i > 0 && _entrySortComparer.Compare(_sortValues[i - 1], id) > 0) return false;
+        }
+        return true;
+    }
+
+    private int BuildIndices()
+    {
+        using var _ = _markerBuildIndices.Auto();
+        int indexCount = 0;
+        for (var s = 0; s < _sortedCount; s++)
+        {
+            ref var sorted = ref _entries[_sortValues[s]];
+            var slots = sorted.Slots;
+            for (var q = 0; q < sorted.SlotCount; q++)
+            {
+                int vb = slots[q] * VertsPerQuad;
+                _indices[indexCount + 0] = (ushort)(vb + 0);
+                _indices[indexCount + 1] = (ushort)(vb + 1);
+                _indices[indexCount + 2] = (ushort)(vb + 2);
+                _indices[indexCount + 3] = (ushort)(vb + 1);
+                _indices[indexCount + 4] = (ushort)(vb + 3);
+                _indices[indexCount + 5] = (ushort)(vb + 2);
+                indexCount += IndicesPerQuad;
+            }
+        }
+        return indexCount;
     }
 
     private void SyncBatchedTransforms()
