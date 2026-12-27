@@ -47,10 +47,11 @@ namespace Assets.Scripts.Sprites
 
         private sealed class Entry
         {
+            public Texture2D Atlas;
             public SpriteAtlasRegion Region;
             public int RefCount;
             public int X, Y, Width, Height;
-            public bool Pending;
+            public int PendingIndex = -1;
             public float ExpireTime;
         }
 
@@ -86,8 +87,7 @@ namespace Assets.Scripts.Sprites
         private readonly Dictionary<Texture2D, Entry> _entries = new();
         private readonly List<FreeRect> _freeRects = new();
         private bool _freeRectsChanged;
-        private readonly List<Texture2D> _pendingEviction = new();
-        private int _referencedCount;
+        private readonly List<Entry> _pendingEviction = new();
         private float _nextSweep;
 
         public Texture2DArray Texture => _array;
@@ -116,11 +116,9 @@ namespace Assets.Scripts.Sprites
 
             if (_entries.TryGetValue(atlas, out var existing))
             {
-                if (existing.RefCount == 0)
-                {
-                    existing.Pending = false;
-                    _referencedCount++;
-                }
+                if (existing.PendingIndex >= 0)
+                    RemovePendingEviction(existing);
+
                 existing.RefCount++;
                 region = existing.Region;
                 return true;
@@ -152,6 +150,7 @@ namespace Assets.Scripts.Sprites
             const float inset = 0.5f / pageSize; //shader clamps to this rect, replacing the source texture's Clamp wrap
             var entry = new Entry
             {
+                Atlas = atlas,
                 RefCount = 1,
                 X = x, Y = y, Width = w, Height = h,
                 Region = new SpriteAtlasRegion
@@ -166,7 +165,6 @@ namespace Assets.Scripts.Sprites
             };
             _entries[atlas] = entry;
             _pages[slice].EntryCount++;
-            _referencedCount++;
             region = entry.Region;
             return true;
         }
@@ -174,14 +172,26 @@ namespace Assets.Scripts.Sprites
         public void Release(Texture2D atlas)
         {
             if (atlas == null) return;
-            if (!_entries.TryGetValue(atlas, out var entry)) return;
+            if (!_entries.TryGetValue(atlas, out var entry) || entry.RefCount == 0) return;
             entry.RefCount--;
             if (entry.RefCount > 0) return;
 
-            _referencedCount--;
-            entry.Pending = true;
             entry.ExpireTime = Time.time + EvictDelay;
-            _pendingEviction.Add(atlas);
+            entry.PendingIndex = _pendingEviction.Count;
+            _pendingEviction.Add(entry);
+        }
+
+        private void RemovePendingEviction(Entry entry)
+        {
+            int lastIndex = _pendingEviction.Count - 1;
+            if (entry.PendingIndex != lastIndex)
+            {
+                var last = _pendingEviction[lastIndex];
+                _pendingEviction[entry.PendingIndex] = last;
+                last.PendingIndex = entry.PendingIndex;
+            }
+            _pendingEviction.RemoveAt(lastIndex);
+            entry.PendingIndex = -1;
         }
 
         public void SweepExpired()
@@ -192,17 +202,12 @@ namespace Assets.Scripts.Sprites
 
             for (var i = _pendingEviction.Count - 1; i >= 0; i--)
             {
-                var atlas = _pendingEviction[i];
-                if (!_entries.TryGetValue(atlas, out var entry) || !entry.Pending)
-                {
-                    _pendingEviction.RemoveAt(i);
-                    continue;
-                }
+                var entry = _pendingEviction[i];
                 if (Time.time < entry.ExpireTime)
                     continue;
 
-                _entries.Remove(atlas);
-                _pendingEviction.RemoveAt(i);
+                RemovePendingEviction(entry);
+                _entries.Remove(entry.Atlas);
                 if (_array != null && _clearTemplate != null)
                     Graphics.CopyTexture(_clearTemplate, 0, 0, entry.X, entry.Y, entry.Width, entry.Height,
                         _array, entry.Region.Slice, 0, entry.X, entry.Y);
@@ -229,7 +234,6 @@ namespace Assets.Scripts.Sprites
         {
             _entries.Clear();
             _pendingEviction.Clear();
-            _referencedCount = 0;
             _freeRects.Clear();
             _freeRectsChanged = false;
             if (SliceCount > _initialSliceCount && _array != null)
@@ -491,7 +495,8 @@ namespace Assets.Scripts.Sprites
         public string DumpOccupancy()
         {
             var sb = new StringBuilder();
-            sb.AppendLine($"SpriteAtlasArray: {_entries.Count} atlases ({_referencedCount} referenced, {_pendingEviction.Count} pending eviction) in {SliceCount}/{MaxSliceCount} slices, {RejectedCount} rejected, {_freeRects.Count} free rects, format={_format}");
+            int referencedCount = _entries.Count - _pendingEviction.Count;
+            sb.AppendLine($"SpriteAtlasArray: {_entries.Count} atlases ({referencedCount} referenced, {_pendingEviction.Count} pending eviction) in {SliceCount}/{MaxSliceCount} slices, {RejectedCount} rejected, {_freeRects.Count} free rects, format={_format}");
             foreach (var page in _pages)
             {
                 if (page.Shelves.Count == 0) continue;
@@ -513,6 +518,7 @@ namespace Assets.Scripts.Sprites
                 _clearTemplate = null;
             }
             _entries.Clear();
+            _pendingEviction.Clear();
             _freeRects.Clear();
             _pages.Clear();
         }
