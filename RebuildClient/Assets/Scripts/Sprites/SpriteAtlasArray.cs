@@ -264,7 +264,7 @@ namespace Assets.Scripts.Sprites
                     ClearTemplateToTransparentBlack(_clearTemplate);
                 }
 
-                _array = CreateArray(format, SliceCount, "RoSpriteAtlasArray");
+                _array = CreateAtlasArray(format, SliceCount);
                 for (var slice = 0; slice < SliceCount; slice++)
                     Graphics.CopyTexture(_clearTemplate, 0, 0, _array, slice, 0);
             }
@@ -281,9 +281,17 @@ namespace Assets.Scripts.Sprites
             return true;
         }
 
+        private static Texture2DArray CreateAtlasArray(TextureFormat format, int slices)
+        {
+            var array = CreateArray(format, slices, "RoSpriteAtlasArray");
+            array.Apply(false, true);
+            return array;
+        }
+
         private static Texture2DArray CreateArray(TextureFormat format, int slices, string name)
         {
-            return new Texture2DArray(SliceSize, SliceSize, slices, format, false)
+            return new Texture2DArray(SliceSize, SliceSize, slices, format,
+                mipChain: false, linear: false, createUninitialized: true)
             {
                 name = name,
                 filterMode = FilterMode.Bilinear,
@@ -351,7 +359,7 @@ namespace Assets.Scripts.Sprites
         private void Grow(int newCount)
         {
             int oldCount = SliceCount;
-            var newArray = CreateArray(_format, newCount, "RoSpriteAtlasArray");
+            var newArray = CreateAtlasArray(_format, newCount);
             for (var slice = 0; slice < oldCount; slice++)
                 Graphics.CopyTexture(_array, slice, 0, newArray, slice, 0);
 
