@@ -90,7 +90,6 @@ namespace Assets.Scripts.Sprites
         private bool _lastWriteHidden;
         private int _lastWriteRootOrder;
         private float _lastWriteVPos;
-        private bool _hasBeenPositioned;
 
         private bool _hasRebuiltOnce;
         private int _lastRebuiltAction = -1;
@@ -540,7 +539,6 @@ namespace Assets.Scripts.Sprites
                 _dirty = true;
             }
 
-            var pos = transform.position;
             if (!_billboardResolved)
             {
                 _billboard = GetComponentInParent<BillboardObject>(true);
@@ -551,14 +549,6 @@ namespace Assets.Scripts.Sprites
             var localToWorld = cameraFacing
                 ? RoSpriteAndGroundItemBatcher.BillboardBakeMatrix(transform)
                 : transform.localToWorldMatrix;
-
-            if (!_hasBeenPositioned)
-            {
-                if (pos.sqrMagnitude < 0.0001f)
-                    return;
-                _hasBeenPositioned = true;
-                _dirty = true;
-            }
 
             var root = ResolveRootRenderer();
             int rootOrder = root.EffectiveSortingOrder();
