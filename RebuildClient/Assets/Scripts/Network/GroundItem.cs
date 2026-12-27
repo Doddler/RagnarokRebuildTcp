@@ -240,9 +240,10 @@ namespace Assets.Scripts.Network
                 rootPos = transform.position,
             };
 
-            if (!batcher.WriteSprite(ref _batchHandle, SpriteRenderer.transform.localToWorldMatrix,
-                SpriteRenderer.transform, transform,
-                BatchVerts, BatchUvs, BatchColors, p))
+            var spriteTransform = SpriteRenderer.transform;
+            var localToWorld = RoSpriteAndGroundItemBatcher.BillboardBakeMatrix(spriteTransform);
+            if (!batcher.WriteSprite(ref _batchHandle, localToWorld, spriteTransform, transform,
+                BatchVerts, BatchUvs, BatchColors, p, cameraFacing: true))
             {
                 _registered = false;
                 SpriteRenderer.enabled = true;
