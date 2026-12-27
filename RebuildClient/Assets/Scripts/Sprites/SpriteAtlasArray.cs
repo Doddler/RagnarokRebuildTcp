@@ -20,6 +20,7 @@ namespace Assets.Scripts.Sprites
         public const int SliceSize = 2048;
         public const int DefaultSliceCount = 16;
         public const int MaxSliceCount = 64;
+        private const int MaxGrowthPerResize = 4;
         private static int MaxDeviceSlices => Mathf.Min(MaxSliceCount, SystemInfo.maxTextureArraySlices);
         //unused atlases linger so a respawn of the same monster reuses the copy
         private const float EvictDelay = 30f;
@@ -319,10 +320,12 @@ namespace Assets.Scripts.Sprites
                 return true;
 
             slice = x = y = 0;
-            if (_array == null || SliceCount >= MaxDeviceSlices)
+            int maxSlices = MaxDeviceSlices;
+            if (_array == null || SliceCount >= maxSlices)
                 return false;
 
-            Grow(SliceCount + 1);
+            int growth = Mathf.Clamp(SliceCount / 2, 1, MaxGrowthPerResize);
+            Grow(Mathf.Min(SliceCount + growth, maxSlices));
             return TryAllocate(w, h, out slice, out x, out y);
         }
 
