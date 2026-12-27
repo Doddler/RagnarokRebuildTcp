@@ -40,6 +40,7 @@ namespace Assets.Scripts.Sprites
         private sealed class Page
         {
             public int Slice;
+            public int EntryCount;
             public readonly List<Shelf> Shelves = new();
             public int NextShelfY;
         }
@@ -56,11 +57,35 @@ namespace Assets.Scripts.Sprites
         private struct FreeRect
         {
             public int Slice, X, Y, Width, Height;
+
+            public FreeRect(int slice, int x, int y, int width, int height)
+            {
+                Slice = slice;
+                X = x;
+                Y = y;
+                Width = width;
+                Height = height;
+            }
+
+            public bool TryMerge(FreeRect next)
+            {
+                if (Slice != next.Slice) return false;
+
+                if (Y == next.Y && Height == next.Height && X + Width == next.X)
+                    Width += next.Width;
+                else if (X == next.X && Width == next.Width && Y + Height == next.Y)
+                    Height += next.Height;
+                else
+                    return false;
+
+                return true;
+            }
         }
 
         private readonly List<Page> _pages = new();
         private readonly Dictionary<Texture2D, Entry> _entries = new();
         private readonly List<FreeRect> _freeRects = new();
+        private bool _freeRectsChanged;
         private readonly List<Texture2D> _pendingEviction = new();
         private int _referencedCount;
         private float _nextSweep;
@@ -140,6 +165,7 @@ namespace Assets.Scripts.Sprites
                 },
             };
             _entries[atlas] = entry;
+            _pages[slice].EntryCount++;
             _referencedCount++;
             region = entry.Region;
             return true;
@@ -162,6 +188,7 @@ namespace Assets.Scripts.Sprites
         {
             if (_pendingEviction.Count == 0 || Time.time < _nextSweep) return;
             _nextSweep = Time.time + 1f;
+            bool emptiedPage = false;
 
             for (var i = _pendingEviction.Count - 1; i >= 0; i--)
             {
@@ -179,13 +206,23 @@ namespace Assets.Scripts.Sprites
                 if (_array != null && _clearTemplate != null)
                     Graphics.CopyTexture(_clearTemplate, 0, 0, entry.X, entry.Y, entry.Width, entry.Height,
                         _array, entry.Region.Slice, 0, entry.X, entry.Y);
-                _freeRects.Add(new FreeRect
+
+                var page = _pages[entry.Region.Slice];
+                page.EntryCount--;
+                if (page.EntryCount == 0)
                 {
-                    Slice = entry.Region.Slice,
-                    X = entry.X, Y = entry.Y,
-                    Width = entry.Width, Height = entry.Height,
-                });
+                    page.Shelves.Clear();
+                    page.NextShelfY = 0;
+                    emptiedPage = true;
+                    continue;
+                }
+
+                _freeRects.Add(new FreeRect(page.Slice, entry.X, entry.Y, Align4(entry.Width), Align4(entry.Height)));
+                _freeRectsChanged = true;
             }
+
+            if (emptiedPage)
+                _freeRects.RemoveAll(rect => _pages[rect.Slice].EntryCount == 0);
         }
 
         private void ResetLayout()
@@ -194,6 +231,7 @@ namespace Assets.Scripts.Sprites
             _pendingEviction.Clear();
             _referencedCount = 0;
             _freeRects.Clear();
+            _freeRectsChanged = false;
             if (SliceCount > _initialSliceCount && _array != null)
             {
                 UnityEngine.Object.Destroy(_array);
@@ -265,12 +303,49 @@ namespace Assets.Scripts.Sprites
 
         private bool TryGrowAndAllocate(int w, int h, out int slice, out int x, out int y)
         {
+            if (MergeFreeRects() && TryAllocate(w, h, out slice, out x, out y))
+                return true;
+
             slice = x = y = 0;
             if (_array == null || SliceCount >= MaxDeviceSlices)
                 return false;
 
             Grow(SliceCount + 1);
             return TryAllocate(w, h, out slice, out x, out y);
+        }
+
+        private bool MergeFreeRects()
+        {
+            if (!_freeRectsChanged || _freeRects.Count < 2) return false;
+            _freeRectsChanged = false;
+
+            // A merge along one axis can make a full edge available along the other.
+            int initialCount = _freeRects.Count;
+            while (_freeRects.Count > 1)
+            {
+                int count = _freeRects.Count;
+                _freeRects.Sort((a, b) => (a.Slice, a.Y, a.X).CompareTo((b.Slice, b.Y, b.X)));
+                MergeAdjacentRects();
+                _freeRects.Sort((a, b) => (a.Slice, a.X, a.Y).CompareTo((b.Slice, b.X, b.Y)));
+                MergeAdjacentRects();
+                if (_freeRects.Count == count) break;
+            }
+            return _freeRects.Count != initialCount;
+        }
+
+        private void MergeAdjacentRects()
+        {
+            int count = 0;
+            var rect = _freeRects[0];
+            for (int i = 1; i < _freeRects.Count; i++)
+            {
+                var next = _freeRects[i];
+                if (rect.TryMerge(next)) continue;
+                _freeRects[count++] = rect;
+                rect = next;
+            }
+            _freeRects[count++] = rect;
+            _freeRects.RemoveRange(count, _freeRects.Count - count);
         }
 
         private void Grow(int newCount)
@@ -291,18 +366,45 @@ namespace Assets.Scripts.Sprites
             }
         }
 
-        private bool TryAllocate(int w, int h, out int slice, out int x, out int y)
+        private int FindFreeRect(int w, int h)
         {
-            int potH = NextPot(Align4(h));
-
+            int best = -1;
+            int bestArea = int.MaxValue;
             for (var i = 0; i < _freeRects.Count; i++)
             {
-                var fr = _freeRects[i];
-                if (fr.Width != w || fr.Height != h) continue;
-                slice = fr.Slice; x = fr.X; y = fr.Y;
-                _freeRects.RemoveAt(i);
+                var rect = _freeRects[i];
+                if (rect.Width < w || rect.Height < h) continue;
+                if (rect.Width == w && rect.Height == h) return i;
+                int area = rect.Width * rect.Height;
+                if (area >= bestArea) continue;
+                best = i;
+                bestArea = area;
+            }
+            return best;
+        }
+
+        private bool TryAllocate(int w, int h, out int slice, out int x, out int y)
+        {
+            int width = Align4(w), height = Align4(h);
+            int index = FindFreeRect(width, height);
+            if (index >= 0)
+            {
+                var rect = _freeRects[index];
+                _freeRects.RemoveAt(index);
+                slice = rect.Slice; x = rect.X; y = rect.Y;
+
+                if (rect.Width == width && rect.Height == height) return true;
+
+                // Keep the remaining space to the right and above the new texture.
+                _freeRectsChanged = true;
+                if (rect.Width > width)
+                    _freeRects.Add(new FreeRect(slice, x + width, y, rect.Width - width, height));
+                if (rect.Height > height)
+                    _freeRects.Add(new FreeRect(slice, x, y + height, rect.Width, rect.Height - height));
                 return true;
             }
+
+            int potH = NextPot(height);
 
             //exact-height shelf, earliest slice
             for (var p = 0; p < _pages.Count; p++)
