@@ -127,6 +127,7 @@ public class DamageIndicatorBatcher : MonoBehaviour
 
 		_material.SetFloat(Spacing, GameConfig.Data.DamageSpacingSize);
 
+		int instanceCount = 0;
 		for (int i = indicators.Count - 1; i >= 0; i--)
 		{
 			var di = indicators[i];
@@ -136,10 +137,14 @@ public class DamageIndicatorBatcher : MonoBehaviour
 				di.OnRemoved();
 				indicators.RemoveAt(i);
 			}
+			else if (!di.UseTmpFallback)
+			{
+				instanceCount++;
+			}
 		}
 
 		if (_mode == InstancingMode.StructuredBuffer)
-			PrepareInstanceData();
+			PrepareInstanceData(instanceCount);
 	}
 
 	// Called by RoDamageIndicatorFeature inside the URP render pass, per rendering camera.
@@ -198,11 +203,11 @@ public class DamageIndicatorBatcher : MonoBehaviour
 
 	// Camera-independent: fill the structured buffer + a position/size snapshot once per frame
 	// (LateUpdate), so EmitStructuredDraws never calls GraphicsBuffer.SetData inside the render pass.
-	private void PrepareInstanceData()
+	private void PrepareInstanceData(int instanceCount)
 	{
 		if (_pool == null) return;
 
-		_pool.BeginFrame();
+		_pool.BeginFrame(instanceCount);
 		_structuredBatches.Clear();
 		_structuredXforms.Clear();
 
