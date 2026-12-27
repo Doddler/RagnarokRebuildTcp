@@ -165,7 +165,7 @@ public class DamageIndicatorBatcher : MonoBehaviour
 
 	private void BuildIndividualDraws(RasterCommandBuffer cmd, Quaternion rotation)
 	{
-		for (int i = indicators.Count - 1; i >= 0; i--)
+		for (int i = 0; i < indicators.Count; i++)
 		{
 			var di = indicators[i];
 			if (di.UseTmpFallback) continue;
