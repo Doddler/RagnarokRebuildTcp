@@ -431,11 +431,12 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
 
             var region = entry.Region;
             var slots = entry.Slots;
+            var spriteUp = localToWorld.MultiplyVector(Vector3.up);
             float maxCornerSq = 0f;
             for (int layer = 0; layer < newLayerCount; layer++)
             {
                 int vb = layer * VertsPerQuad;
-                float cornerSq = WriteSlot(slots[layer], localToWorld, region,
+                float cornerSq = WriteSlot(slots[layer], localToWorld, spriteUp, region,
                     verts[vb + 0], verts[vb + 1], verts[vb + 2], verts[vb + 3],
                     uvs[vb + 0],   uvs[vb + 1],   uvs[vb + 2],   uvs[vb + 3],
                     vcolors[vb + 0], vcolors[vb + 1], vcolors[vb + 2], vcolors[vb + 3],
@@ -443,7 +444,8 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
                 if (cornerSq > maxCornerSq) maxCornerSq = cornerSq;
             }
 
-            entry.Radius = Mathf.Sqrt(maxCornerSq) + Mathf.Abs(p.vPos) + 1f;
+            float verticalOffset = p.vPos == 0f ? 0f : Mathf.Abs(p.vPos) * spriteUp.magnitude;
+            entry.Radius = Mathf.Sqrt(maxCornerSq) + verticalOffset + 1f;
             return true;
         }
     }
@@ -518,7 +520,7 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         _dirtyMax = _quadAllocated - 1;
     }
 
-    private float WriteSlot(int slot, Matrix4x4 localToWorld, in SpriteAtlasRegion region,
+    private float WriteSlot(int slot, Matrix4x4 localToWorld, Vector3 spriteUp, in SpriteAtlasRegion region,
         Vector3 c0, Vector3 c1, Vector3 c2, Vector3 c3,
         Vector2 u0, Vector2 u1, Vector2 u2, Vector2 u3,
         Color vc0, Color vc1, Color vc2, Color vc3,
@@ -531,8 +533,6 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         float sliceIdx = region.Slice;
 
         var anchor = new Vector3(localToWorld.m03, localToWorld.m13, localToWorld.m23);
-
-        var spriteUp = localToWorld.MultiplyVector(Vector3.up);
 
         var corner0 = localToWorld.MultiplyVector(c0);
         var corner1 = localToWorld.MultiplyVector(c1);
