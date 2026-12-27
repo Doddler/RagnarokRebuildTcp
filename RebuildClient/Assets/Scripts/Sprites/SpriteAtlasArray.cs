@@ -101,14 +101,14 @@ namespace Assets.Scripts.Sprites
                 return true;
             }
 
-            if (!EnsureArray(atlas.format))
+            int w = atlas.width, h = atlas.height;
+            if (w > SliceSize || h > SliceSize || w < 4 || h < 4)
             {
                 RejectedCount++;
                 return false;
             }
 
-            int w = atlas.width, h = atlas.height;
-            if (w > SliceSize || h > SliceSize || w < 4 || h < 4)
+            if (!EnsureArray(atlas.format))
             {
                 RejectedCount++;
                 return false;
