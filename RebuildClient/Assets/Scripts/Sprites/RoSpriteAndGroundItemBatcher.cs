@@ -65,6 +65,7 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
     // Single 3-pass material (Depth + Color + XRay). The XRay pass is drawn by RoSpriteXRayFeature.
     private Material _baseMaterial;
 
+    private static int _lastGeneration;
     private bool _platformSupported = true;
     public int Generation { get; private set; }
     public bool BatchingAvailable => EnableBatching && _platformSupported && isActiveAndEnabled;
@@ -148,7 +149,7 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         _platformSupported = SystemInfo.supports2DArrayTextures
             && (SystemInfo.copyTextureSupport & requiredCopySupport) == requiredCopySupport;
 
-        Generation++;
+        Generation = ++_lastGeneration;
 
         SceneManager.sceneLoaded += OnSceneLoaded;
         SceneManager.sceneUnloaded += OnSceneUnloaded;
