@@ -139,7 +139,7 @@ namespace Assets.Scripts.Sprites
             }
 
             if (!TryAllocate(w, h, out var slice, out var x, out var y)
-                && !TryGrowAndAllocate(w, h, out slice, out x, out y))
+                && !TryReclaimOrGrow(w, h, out slice, out x, out y))
             {
                 RejectedCount++;
                 return false;
@@ -195,6 +195,15 @@ namespace Assets.Scripts.Sprites
             entry.PendingIndex = -1;
         }
 
+        private Page RemoveEntry(Entry entry)
+        {
+            RemovePendingEviction(entry);
+            _entries.Remove(entry.Atlas);
+            var page = _pages[entry.Region.Slice];
+            page.EntryCount--;
+            return page;
+        }
+
         public void SweepExpired()
         {
             if (_pendingEviction.Count == 0 || Time.time < _nextSweep) return;
@@ -207,14 +216,11 @@ namespace Assets.Scripts.Sprites
                 if (Time.time < entry.ExpireTime)
                     continue;
 
-                RemovePendingEviction(entry);
-                _entries.Remove(entry.Atlas);
+                var page = RemoveEntry(entry);
                 if (_array != null && _clearTemplate != null)
                     Graphics.CopyTexture(_clearTemplate, 0, 0, entry.X, entry.Y, entry.Width, entry.Height,
                         _array, entry.Region.Slice, 0, entry.X, entry.Y);
 
-                var page = _pages[entry.Region.Slice];
-                page.EntryCount--;
                 if (page.EntryCount == 0)
                 {
                     page.Shelves.Clear();
@@ -314,10 +320,27 @@ namespace Assets.Scripts.Sprites
             zeros.Dispose();
         }
 
-        private bool TryGrowAndAllocate(int w, int h, out int slice, out int x, out int y)
+        private bool TryReclaimOrGrow(int w, int h, out int slice, out int x, out int y)
         {
             if (MergeFreeRects() && TryAllocate(w, h, out slice, out x, out y))
                 return true;
+
+            Entry oldest = null;
+            foreach (var entry in _pendingEviction)
+            {
+                if (entry.Width != w || entry.Height != h) continue;
+                if (oldest == null || entry.ExpireTime < oldest.ExpireTime)
+                    oldest = entry;
+            }
+
+            if (oldest != null)
+            {
+                RemoveEntry(oldest);
+                slice = oldest.Region.Slice;
+                x = oldest.X;
+                y = oldest.Y;
+                return true;
+            }
 
             slice = x = y = 0;
             int maxSlices = MaxDeviceSlices;
