@@ -61,6 +61,10 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
     private MeshRenderer _batchRenderer;
 
     private static readonly Plane[] _frustumPlanes = new Plane[6];
+#if UNITY_EDITOR
+    private static readonly List<Plane[]> _sceneViewFrustums = new();
+    private static int _sceneViewCount;
+#endif
 
     // Single 3-pass material (Depth + Color + XRay). The XRay pass is drawn by RoSpriteXRayFeature.
     private Material _baseMaterial;
@@ -628,6 +632,9 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
             if (haveFrustum)
             {
                 GeometryUtility.CalculateFrustumPlanes(_camera, _frustumPlanes);
+#if UNITY_EDITOR
+                UpdateSceneViewFrustums();
+#endif
                 camPos = _camera.transform.position;
                 useSortAxis = _camera.transparencySortMode == TransparencySortMode.CustomAxis;
                 if (useSortAxis)
@@ -647,7 +654,7 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
                 {
                     ref var entry = ref _entries[i];
                     entry.Visible = entry.InUse && entry.Written && !entry.Hidden
-                        && (!haveFrustum || !IsCulled(entry.CullCenter, entry.Radius));
+                        && (!haveFrustum || IsVisible(entry.CullCenter, entry.Radius));
                     if (!entry.Visible) continue;
 
                     entry.SortDepth = useSortAxis
@@ -803,14 +810,46 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         }
     }
 
-    private static bool IsCulled(Vector3 center, float radius)
+#if UNITY_EDITOR
+    private static void UpdateSceneViewFrustums()
     {
-        for (var i = 0; i < 6; i++)
+        _sceneViewCount = 0;
+        var views = UnityEditor.SceneView.sceneViews;
+        for (int i = 0; i < views.Count; i++)
         {
-            if (_frustumPlanes[i].GetDistanceToPoint(center) < -radius)
-                return true;
+            var view = (UnityEditor.SceneView)views[i];
+            if (view == null || view.rootVisualElement.panel == null) continue;
+
+            var camera = view.camera;
+            if (camera == null || !RoRenderUtil.CameraRendersCharacters(camera)) continue;
+
+            if (_sceneViewCount == _sceneViewFrustums.Count)
+                _sceneViewFrustums.Add(new Plane[6]);
+            GeometryUtility.CalculateFrustumPlanes(camera, _sceneViewFrustums[_sceneViewCount++]);
         }
+    }
+#endif
+
+    private static bool IsVisible(Vector3 center, float radius)
+    {
+        if (IntersectsFrustum(_frustumPlanes, center, radius)) return true;
+#if UNITY_EDITOR
+        for (int i = 0; i < _sceneViewCount; i++)
+        {
+            if (IntersectsFrustum(_sceneViewFrustums[i], center, radius)) return true;
+        }
+#endif
         return false;
+    }
+
+    private static bool IntersectsFrustum(Plane[] planes, Vector3 center, float radius)
+    {
+        for (var i = 0; i < planes.Length; i++)
+        {
+            if (planes[i].GetDistanceToPoint(center) < -radius)
+                return false;
+        }
+        return true;
     }
 
     public string DumpBatchState()
