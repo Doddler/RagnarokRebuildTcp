@@ -275,7 +275,8 @@ namespace Assets.Scripts.Sprites
                     ClearTemplateToTransparentBlack(_clearTemplate);
                 }
 
-                _array = CreateAtlasArray(format, SliceCount);
+                _array = CreateArray(format, SliceCount);
+                _array.Apply(false, true);
                 for (var slice = 0; slice < SliceCount; slice++)
                     Graphics.CopyTexture(_clearTemplate, 0, 0, _array, slice, 0);
             }
@@ -292,14 +293,7 @@ namespace Assets.Scripts.Sprites
             return true;
         }
 
-        private static Texture2DArray CreateAtlasArray(TextureFormat format, int slices)
-        {
-            var array = CreateArray(format, slices, "RoSpriteAtlasArray");
-            array.Apply(false, true);
-            return array;
-        }
-
-        private static Texture2DArray CreateArray(TextureFormat format, int slices, string name)
+        private static Texture2DArray CreateArray(TextureFormat format, int slices, string name = "RoSpriteAtlasArray")
         {
             return new Texture2DArray(SliceSize, SliceSize, slices, format,
                 mipChain: false, linear: false, createUninitialized: true)
@@ -389,9 +383,11 @@ namespace Assets.Scripts.Sprites
         private void Grow(int newCount)
         {
             int oldCount = SliceCount;
-            var newArray = CreateAtlasArray(_format, newCount);
+            var newArray = CreateArray(_format, newCount);
+            var source = _array.graphicsTexture;
+            var destination = newArray.graphicsTexture;
             for (var slice = 0; slice < oldCount; slice++)
-                Graphics.CopyTexture(_array, slice, 0, newArray, slice, 0);
+                Graphics.CopyTexture(source, slice, 0, destination, slice, 0);
 
             UnityEngine.Object.Destroy(_array);
             _array = newArray;
