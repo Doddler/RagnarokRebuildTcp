@@ -312,10 +312,10 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         handle = default;
         if (!BatchingAvailable || atlas == null || layerCount <= 0) return false;
 
-        EnsureBuffers();
-
         _atlasArray ??= new SpriteAtlasArray(AtlasInitialSliceCount);
         if (!_atlasArray.TryAdd(atlas, out var region)) return false;
+
+        EnsureBuffers();
         SyncArrayTexture();
 
         var slots = new int[layerCount];

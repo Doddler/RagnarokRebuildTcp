@@ -86,6 +86,7 @@ namespace Assets.Scripts.Sprites
 
         private readonly List<Page> _pages = new();
         private readonly Dictionary<Texture2D, Entry> _entries = new();
+        private readonly Dictionary<TextureFormat, bool> _formatSupport = new();
         private readonly List<FreeRect> _freeRects = new();
         private bool _freeRectsChanged;
         private readonly List<Entry> _pendingEviction = new();
@@ -125,6 +126,13 @@ namespace Assets.Scripts.Sprites
                 return true;
             }
 
+            var format = atlas.format;
+            if (!SupportsFormat(format))
+            {
+                RejectedCount++;
+                return false;
+            }
+
             int w = atlas.width, h = atlas.height;
             if (w > SliceSize || h > SliceSize || w < 4 || h < 4)
             {
@@ -132,7 +140,7 @@ namespace Assets.Scripts.Sprites
                 return false;
             }
 
-            if (!EnsureArray(atlas.format))
+            if (!EnsureArray(format))
             {
                 RejectedCount++;
                 return false;
@@ -257,15 +265,22 @@ namespace Assets.Scripts.Sprites
             RebuildPages();
         }
 
+        private bool SupportsFormat(TextureFormat format)
+        {
+            if (!_formatSupport.TryGetValue(format, out var supported))
+            {
+                supported = SystemInfo.SupportsTextureFormat(format);
+                _formatSupport.Add(format, supported);
+            }
+            return supported;
+        }
+
         private bool EnsureArray(TextureFormat format)
         {
             if (_formatLocked && format != _format)
                 return false;
             if (_array != null)
                 return true;
-
-            if (!SystemInfo.SupportsTextureFormat(format))
-                return false;
 
             try
             {
