@@ -64,6 +64,10 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
 #if UNITY_EDITOR
     private static readonly List<Plane[]> _sceneViewFrustums = new();
     private static int _sceneViewCount;
+
+    private int[] _sceneViewOrder = Array.Empty<int>();
+    private int _sceneViewOrderCount;
+    private Camera _sortedSceneView;
 #endif
 
     // Single 3-pass material (Depth + Color + XRay). The XRay pass is drawn by RoSpriteXRayFeature.
@@ -160,6 +164,10 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
 
         SceneManager.sceneLoaded += OnSceneLoaded;
         SceneManager.sceneUnloaded += OnSceneUnloaded;
+#if UNITY_EDITOR
+        RenderPipelineManager.beginCameraRendering += BeginSceneView;
+        RenderPipelineManager.endCameraRendering += EndSceneView;
+#endif
 
         EnsureMaterials();
     }
@@ -170,6 +178,12 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
             Instance = null;
         SceneManager.sceneLoaded -= OnSceneLoaded;
         SceneManager.sceneUnloaded -= OnSceneUnloaded;
+#if UNITY_EDITOR
+        RenderPipelineManager.beginCameraRendering -= BeginSceneView;
+        RenderPipelineManager.endCameraRendering -= EndSceneView;
+        _sortedSceneView = null;
+        _sceneViewOrderCount = 0;
+#endif
 
         if (_batchRendererGo != null)
         {
@@ -671,7 +685,7 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
             }
 
             UpdateDrawOrder(visibleCount);
-            int indexCount = _indicesDirty ? BuildIndices() : 0;
+            int indexCount = _indicesDirty ? BuildIndices(_sortValues) : 0;
 
             using (_markerUploadMesh.Auto())
             {
@@ -699,7 +713,7 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
     private void UpdateDrawOrder(int visibleCount)
     {
         using var _ = _markerSort.Auto();
-        if (IsDrawOrderValid(visibleCount)) return;
+        if (visibleCount == _sortedCount && IsDrawOrderValid(_sortValues)) return;
 
         _sortedCount = 0;
         for (int i = 0; i < _entryHighWater; i++)
@@ -712,26 +726,24 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         _indicesDirty = true;
     }
 
-    private bool IsDrawOrderValid(int visibleCount)
+    private bool IsDrawOrderValid(int[] order)
     {
-        if (visibleCount != _sortedCount) return false;
-
-        for (int i = 0; i < visibleCount; i++)
+        for (int i = 0; i < _sortedCount; i++)
         {
-            int id = _sortValues[i];
+            int id = order[i];
             if (!_entries[id].Visible) return false;
-            if (i > 0 && _entrySortComparer.Compare(_sortValues[i - 1], id) > 0) return false;
+            if (i > 0 && _entrySortComparer.Compare(order[i - 1], id) > 0) return false;
         }
         return true;
     }
 
-    private int BuildIndices()
+    private int BuildIndices(int[] order)
     {
         using var _ = _markerBuildIndices.Auto();
         int indexCount = 0;
         for (var s = 0; s < _sortedCount; s++)
         {
-            ref var sorted = ref _entries[_sortValues[s]];
+            ref var sorted = ref _entries[order[s]];
             var slots = sorted.Slots;
             for (var q = 0; q < sorted.SlotCount; q++)
             {
@@ -811,6 +823,53 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
     }
 
 #if UNITY_EDITOR
+    private void BeginSceneView(ScriptableRenderContext context, Camera camera)
+    {
+        if (camera.cameraType != CameraType.SceneView || _sortedCount < 2 || _indicesDirty
+            || !_batchRenderer.enabled || !RoRenderUtil.CameraRendersCharacters(camera))
+            return;
+
+        var sorting = new SortingSettings(camera);
+        var axis = sorting.distanceMetric == DistanceMetric.CustomAxis
+            ? sorting.customAxis
+            : camera.transform.forward;
+        for (int i = 0; i < _sortedCount; i++)
+        {
+            ref var entry = ref _entries[_sortValues[i]];
+            var offset = entry.RootPos - sorting.cameraPosition;
+            entry.SortDepth = sorting.distanceMetric == DistanceMetric.Perspective
+                ? offset.sqrMagnitude
+                : Vector3.Dot(offset, axis);
+        }
+
+        if (IsDrawOrderValid(_sortValues)) return;
+
+        if (_sceneViewOrderCount != _sortedCount || !IsDrawOrderValid(_sceneViewOrder))
+        {
+            if (_sceneViewOrder.Length < _sortedCount)
+                _sceneViewOrder = new int[_sortValues.Length];
+            Array.Copy(_sortValues, _sceneViewOrder, _sortedCount);
+            Array.Sort(_sceneViewOrder, 0, _sortedCount, _entrySortComparer);
+            _sceneViewOrderCount = _sortedCount;
+        }
+
+        ApplyDrawOrder(_sceneViewOrder);
+        _sortedSceneView = camera;
+    }
+
+    private void EndSceneView(ScriptableRenderContext context, Camera camera)
+    {
+        if (_sortedSceneView != camera) return;
+        _sortedSceneView = null;
+        ApplyDrawOrder(_sortValues);
+    }
+
+    private void ApplyDrawOrder(int[] order)
+    {
+        int count = BuildIndices(order);
+        _mesh.SetIndexBufferData(_indices, 0, 0, count, FastUpdate);
+    }
+
     private static void UpdateSceneViewFrustums()
     {
         _sceneViewCount = 0;
