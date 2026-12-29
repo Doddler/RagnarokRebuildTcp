@@ -11,7 +11,7 @@ namespace Assets.Scripts.Editor
     public class RoEffectAnimationImporter : AssetPostprocessor
     {
         private const string ShaderPath = "Assets/Shaders/EffectAnimationInstanced.shader";
-        private const int PixelsPerQuad = 5;
+        private const int PixelsPerQuad = 4;
         private const int MaxTextureSize = 4096;
 
         private enum LayerBlend
@@ -21,7 +21,7 @@ namespace Assets.Scripts.Editor
             Alpha
         }
 
-        public override uint GetVersion() => 1;
+        public override uint GetVersion() => 2;
 
         private void OnPostprocessPrefab(GameObject root)
         {
@@ -124,23 +124,17 @@ namespace Assets.Scripts.Editor
 
         private static void AddQuad(List<Color> pixels, in StrLayerFrame sample, Rect rect, ref Vector3 extents)
         {
-            var bounds = new Bounds(sample.GetVertex(0), Vector3.zero);
             for (var i = 0; i < 4; i += 2)
             {
-                var a = sample.GetVertex(i);
-                var b = sample.GetVertex(i + 1);
-                bounds.Encapsulate(a);
-                bounds.Encapsulate(b);
+                var a = sample.GetVertex(i) + sample.Offset;
+                var b = sample.GetVertex(i + 1) + sample.Offset;
+                extents = Vector3.Max(extents, Vector3.Max(a, b));
+                extents = Vector3.Max(extents, -Vector3.Min(a, b));
                 pixels.Add(new Color(a.x, a.y, b.x, b.y));
             }
 
-            var center = bounds.center + sample.Offset;
-            var size = new Vector3(Mathf.Abs(center.x), Mathf.Abs(center.y), 0) + bounds.extents;
-            extents = Vector3.Max(extents, size);
-
             pixels.Add(new Color(rect.xMin, rect.yMax, rect.xMax, rect.yMin));
             pixels.Add(sample.Color);
-            pixels.Add(new Color(sample.Offset.x, sample.Offset.y, 0, 0));
         }
 
         private RoEffectAnimationBatcher CreateBatch(RoEffectRenderer effect, Shader shader)
