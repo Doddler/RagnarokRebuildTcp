@@ -58,8 +58,10 @@ namespace Assets.Scripts.Utility
 
         public void SetAllVertexColors(Color32 color)
         {
-            for(var i = 0; i < vertices.Count; i++)
-                colors.Add(color);
+            colors.Clear();
+            color32s.Clear();
+            for (var i = 0; i < vertices.Count; i++)
+                color32s.Add(color);
         }
         
         
@@ -315,7 +317,24 @@ namespace Assets.Scripts.Utility
             else
                 mesh.SetUVs(0, uv3s);
 
+            ApplyColors(mesh);
+            mesh.RecalculateBounds();
 
+            //mesh.RecalculateTangents();
+            //mesh.Optimize();
+            //mesh.OptimizeIndexBuffers();
+            //mesh.OptimizeReorderVertexBuffer();
+
+#if UNITY_EDITOR
+            if (buildSecondaryUVs)
+                Unwrapping.GenerateSecondaryUVSet(mesh);
+#endif
+
+            return mesh;
+        }
+
+        public void ApplyColors(Mesh mesh)
+        {
             if (colors.Count > 0)
             {
                 color32s.Clear();
@@ -331,22 +350,6 @@ namespace Assets.Scripts.Utility
                 //     colors.Add(color32s[i]);
                 mesh.SetColors(color32s);
             }
-
-            
-
-            mesh.RecalculateBounds();
-            
-            //mesh.RecalculateTangents();
-            //mesh.Optimize();
-            //mesh.OptimizeIndexBuffers();
-            //mesh.OptimizeReorderVertexBuffer();
-
-#if UNITY_EDITOR
-            if (buildSecondaryUVs)
-                Unwrapping.GenerateSecondaryUVSet(mesh);
-#endif
-
-            return mesh;
         }
 
 #if UNITY_EDITOR

@@ -40,12 +40,12 @@ namespace Assets.Scripts.Effects.PrimitiveHandlers
 
             var data = primitive.GetPrimitiveData<CircleData>();
             var color = (Color32)new Color(1f, 1f, 1f, data.Alpha / 255f);
-            var hasMesh = mb.HasData;
             var angle = 30;
 
             primitive.SkipClearingMeshBuilder = true; //no need to rebuild the sphere each frame, the mesh won't change, only colors.
+            primitive.UpdateColorsOnly = mb.HasData;
 
-            if (!hasMesh)
+            if (!primitive.UpdateColorsOnly)
             {
                 var forward = Vector3.forward;
 
@@ -87,16 +87,7 @@ namespace Assets.Scripts.Effects.PrimitiveHandlers
                 }
             }
             else
-            {
-                var m = primitive.GetMesh();
-                var a = (byte)Mathf.Clamp(Mathf.RoundToInt(data.Alpha), 0, 255);
-                var colors = m.colors32;
-                for (var i = 0; i < colors.Length; i++)
-                    colors[i].a = a;
-                m.colors32 = colors;
-                primitive.SetMesh(m);
-                primitive.SkipApplyingMeshFromBuilder = true;
-            }
+                mb.SetAllVertexColors(color);
 
             primitive.transform.localScale = new Vector3(data.Radius, data.Radius, data.Radius);
         }

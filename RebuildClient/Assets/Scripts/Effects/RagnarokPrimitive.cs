@@ -43,7 +43,7 @@ namespace Assets.Scripts.Effects
         public int Step;
         public bool IsStepFrame;
         public bool SkipClearingMeshBuilder = false;
-        public bool SkipApplyingMeshFromBuilder = false;
+        public bool UpdateColorsOnly = false;
 
         public float CurrentFrameTime => IsStepFrame ? 1 / 60f : 0f;
 
@@ -77,14 +77,6 @@ namespace Assets.Scripts.Effects
                 spriteUvCache[sprite] = cached;
             }
             return cached;
-        }
-
-        public Mesh GetMesh() => mesh;
-
-        public void SetMesh(Mesh updatedMesh)
-        {
-            mesh = updatedMesh;
-            mf.sharedMesh = updatedMesh;
         }
 
         public static RagnarokPrimitive Create()
@@ -148,8 +140,8 @@ namespace Assets.Scripts.Effects
             Velocity = Vector3.zero;
             Acceleration = Vector3.zero;
             EventTrigger = null;
-            SkipApplyingMeshFromBuilder = false;
             SkipClearingMeshBuilder = false;
+            UpdateColorsOnly = false;
             for (var i = 0; i < 4; i++)
                 Flags[i] = 0;
             #if DEBUG
@@ -589,10 +581,9 @@ namespace Assets.Scripts.Effects
             if (RenderHandler != null)
             {
                 RenderHandler(this, mb);
-                if (SkipApplyingMeshFromBuilder)
-                    return;
-                
-                if (mb.HasMesh())
+                if (UpdateColorsOnly)
+                    mb.ApplyColors(mesh);
+                else if (mb.HasMesh())
                 {
                     var m = mb.ApplyToMesh(mesh);
                     // Debug.Log(m.colors32[0]);
