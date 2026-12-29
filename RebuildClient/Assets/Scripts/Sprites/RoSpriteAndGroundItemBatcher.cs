@@ -16,7 +16,8 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
 
     public bool EnableBatching = true;
     public int AtlasInitialSliceCount = SpriteAtlasArray.DefaultSliceCount;
-    [ReadOnlyField] public Texture2DArray AtlasArrayView;
+    public Shader AtlasBlitShader;
+    [ReadOnlyField] public Texture AtlasArrayView;
 
     internal const int VertsPerQuad = 4;
     internal const int IndicesPerQuad = 6;
@@ -75,6 +76,7 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
 
     private static int _lastGeneration;
     private bool _platformSupported = true;
+    private bool _useAtlasBlit;
     public int Generation { get; private set; }
     public bool BatchingAvailable => EnableBatching && _platformSupported && isActiveAndEnabled;
 
@@ -157,8 +159,11 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         _camera = GetComponent<Camera>();
 
         const CopyTextureSupport requiredCopySupport = CopyTextureSupport.Basic | CopyTextureSupport.DifferentTypes;
-        _platformSupported = SystemInfo.supports2DArrayTextures
-            && (SystemInfo.copyTextureSupport & requiredCopySupport) == requiredCopySupport;
+        _useAtlasBlit = Application.platform == RuntimePlatform.WebGLPlayer
+            && SystemInfo.graphicsDeviceType == GraphicsDeviceType.OpenGLES3;
+        _platformSupported = SystemInfo.supports2DArrayTextures && (_useAtlasBlit
+            ? AtlasBlitShader && AtlasBlitShader.isSupported
+            : (SystemInfo.copyTextureSupport & requiredCopySupport) == requiredCopySupport);
 
         Generation = ++_lastGeneration;
 
@@ -312,7 +317,7 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         handle = default;
         if (!BatchingAvailable || atlas == null || layerCount <= 0) return false;
 
-        _atlasArray ??= new SpriteAtlasArray(AtlasInitialSliceCount);
+        _atlasArray ??= new SpriteAtlasArray(AtlasInitialSliceCount, _useAtlasBlit ? AtlasBlitShader : null);
         if (!_atlasArray.TryAdd(atlas, out var region)) return false;
 
         EnsureBuffers();

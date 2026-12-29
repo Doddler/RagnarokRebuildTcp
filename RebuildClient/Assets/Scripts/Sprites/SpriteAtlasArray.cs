@@ -21,11 +21,12 @@ namespace Assets.Scripts.Sprites
         public const int DefaultSliceCount = 16;
         public const int MaxSliceCount = 64;
         private const int MaxGrowthPerResize = 4;
-        private static int MaxDeviceSlices => Mathf.Min(MaxSliceCount, SystemInfo.maxTextureArraySlices);
+        private readonly int _maxSlices;
         //unused atlases linger so a respawn of the same monster reuses the copy
         private const float EvictDelay = 30f;
 
-        private Texture2DArray _array;
+        private readonly SpriteAtlasBlitter _blitter;
+        private Texture _array;
         private Texture2DArray _clearTemplate;
         private TextureFormat _format;
         private bool _formatLocked;
@@ -92,14 +93,19 @@ namespace Assets.Scripts.Sprites
         private readonly List<Entry> _pendingEviction = new();
         private float _nextSweep;
 
-        public Texture2DArray Texture => _array;
+        public Texture Texture => _array;
         public int EntryCount => _entries.Count;
         public int RejectedCount { get; private set; }
         public int SliceCount { get; private set; }
 
-        public SpriteAtlasArray(int initialSliceCount = DefaultSliceCount)
+        public SpriteAtlasArray(int initialSliceCount = DefaultSliceCount, Shader blitShader = null)
         {
-            _initialSliceCount = Mathf.Clamp(initialSliceCount, 1, MaxDeviceSlices);
+            if (blitShader != null)
+                _blitter = new SpriteAtlasBlitter(blitShader);
+
+            var limit = _blitter != null ? SpriteAtlasBlitter.MaxSliceCount : MaxSliceCount;
+            _maxSlices = Mathf.Min(limit, SystemInfo.maxTextureArraySlices);
+            _initialSliceCount = Mathf.Clamp(initialSliceCount, 1, _maxSlices);
             SliceCount = _initialSliceCount;
             RebuildPages();
         }
@@ -153,7 +159,10 @@ namespace Assets.Scripts.Sprites
                 return false;
             }
 
-            Graphics.CopyTexture(atlas, 0, 0, 0, 0, w, h, _array, slice, 0, x, y);
+            if (_blitter != null)
+                _blitter.Blit(_array, slice, new Rect(x, y, w, h), atlas);
+            else
+                Graphics.CopyTexture(atlas, 0, 0, 0, 0, w, h, _array, slice, 0, x, y);
 
             const float pageSize = SliceSize;
             const float inset = 0.5f / pageSize; //shader clamps to this rect, replacing the source texture's Clamp wrap
@@ -225,7 +234,9 @@ namespace Assets.Scripts.Sprites
                     continue;
 
                 var page = RemoveEntry(entry);
-                if (_array != null && _clearTemplate != null)
+                if (_blitter != null)
+                    _blitter.Blit(_array, page.Slice, new Rect(entry.X, entry.Y, entry.Width, entry.Height), null);
+                else
                     Graphics.CopyTexture(_clearTemplate, 0, 0, entry.X, entry.Y, entry.Width, entry.Height,
                         _array, entry.Region.Slice, 0, entry.X, entry.Y);
 
@@ -257,6 +268,8 @@ namespace Assets.Scripts.Sprites
                 _array = null;
                 SliceCount = _initialSliceCount;
             }
+            else if (_array != null && _blitter != null)
+                _blitter.ClearSlices(_array, 0, SliceCount);
             else if (_array != null && _clearTemplate != null)
             {
                 for (var slice = 0; slice < SliceCount; slice++)
@@ -284,14 +297,22 @@ namespace Assets.Scripts.Sprites
 
             try
             {
+                if (_blitter != null)
+                {
+                    _format = TextureFormat.RGBA32;
+                    _array = _blitter.CreateArray(SliceCount);
+                    return _array != null;
+                }
+
                 if (_clearTemplate == null)
                 {
                     _clearTemplate = CreateArray(format, 1, "RoSpriteAtlasClearTemplate");
                     ClearTemplateToTransparentBlack(_clearTemplate);
                 }
 
-                _array = CreateArray(format, SliceCount);
-                _array.Apply(false, true);
+                var array = CreateArray(format, SliceCount);
+                _array = array;
+                array.Apply(false, true);
                 for (var slice = 0; slice < SliceCount; slice++)
                     Graphics.CopyTexture(_clearTemplate, 0, 0, _array, slice, 0);
             }
@@ -352,13 +373,11 @@ namespace Assets.Scripts.Sprites
             }
 
             slice = x = y = 0;
-            int maxSlices = MaxDeviceSlices;
-            if (_array == null || SliceCount >= maxSlices)
+            if (SliceCount >= _maxSlices)
                 return false;
 
             int growth = Mathf.Clamp(SliceCount / 2, 1, MaxGrowthPerResize);
-            Grow(Mathf.Min(SliceCount + growth, maxSlices));
-            return TryAllocate(w, h, out slice, out x, out y);
+            return Grow(Mathf.Min(SliceCount + growth, _maxSlices)) && TryAllocate(w, h, out slice, out x, out y);
         }
 
         private bool MergeFreeRects()
@@ -395,24 +414,34 @@ namespace Assets.Scripts.Sprites
             _freeRects.RemoveRange(count, _freeRects.Count - count);
         }
 
-        private void Grow(int newCount)
+        private bool Grow(int newCount)
         {
             int oldCount = SliceCount;
-            var newArray = CreateArray(_format, newCount);
-            var source = _array.graphicsTexture;
-            var destination = newArray.graphicsTexture;
-            for (var slice = 0; slice < oldCount; slice++)
-                Graphics.CopyTexture(source, slice, 0, destination, slice, 0);
+            Texture newArray;
+            if (_blitter != null)
+            {
+                newArray = _blitter.CreateArray(newCount, _array, oldCount);
+                if (newArray == null)
+                    return false;
+            }
+            else
+            {
+                newArray = CreateArray(_format, newCount);
+                var source = _array.graphicsTexture;
+                var destination = newArray.graphicsTexture;
+                for (var slice = 0; slice < oldCount; slice++)
+                    Graphics.CopyTexture(source, slice, 0, destination, slice, 0);
+                for (var slice = oldCount; slice < newCount; slice++)
+                    Graphics.CopyTexture(_clearTemplate, 0, 0, newArray, slice, 0);
+            }
 
             UnityEngine.Object.Destroy(_array);
             _array = newArray;
             SliceCount = newCount;
 
             for (var slice = oldCount; slice < newCount; slice++)
-            {
-                Graphics.CopyTexture(_clearTemplate, 0, 0, _array, slice, 0);
                 _pages.Add(new Page { Slice = slice });
-            }
+            return true;
         }
 
         private int FindFreeRect(int w, int h)
@@ -533,7 +562,7 @@ namespace Assets.Scripts.Sprites
         {
             var sb = new StringBuilder();
             int referencedCount = _entries.Count - _pendingEviction.Count;
-            sb.AppendLine($"SpriteAtlasArray: {_entries.Count} atlases ({referencedCount} referenced, {_pendingEviction.Count} pending eviction) in {SliceCount}/{MaxSliceCount} slices, {RejectedCount} rejected, {_freeRects.Count} free rects, format={_format}");
+            sb.AppendLine($"SpriteAtlasArray: {_entries.Count} atlases ({referencedCount} referenced, {_pendingEviction.Count} pending eviction) in {SliceCount}/{_maxSlices} slices, {RejectedCount} rejected, {_freeRects.Count} free rects, format={_format}");
             foreach (var page in _pages)
             {
                 if (page.Shelves.Count == 0) continue;
@@ -544,6 +573,7 @@ namespace Assets.Scripts.Sprites
 
         public void Dispose()
         {
+            _blitter?.Dispose();
             if (_array != null)
             {
                 UnityEngine.Object.Destroy(_array);
