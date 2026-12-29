@@ -8,6 +8,7 @@ namespace Assets.Scripts.Objects
     {
         public EffectAudioSource AudioSource;
         public StrAnimationFile Anim;
+        [HideInInspector] public RoEffectAnimationBatcher AnimationBatcher;
 
         public bool IsLoop;
         public bool UseZTest;
@@ -15,12 +16,13 @@ namespace Assets.Scripts.Objects
         public float LoopDelay;
 
         private bool isInit;
+        private MeshRenderer frameRenderer;
 
         private CullingGroup cullingGroup;
         private BoundingSphere boundingSphere;
         private BoundingSphere[] boundingSpheres;
 
-        private List<GameObject> layerObjects = new List<GameObject>();
+        private List<GameObject> layerObjects;
         private List<MeshRenderer> layerRenderers;
         private List<MeshFilter> layerFilters;
         private List<Mesh> layerMeshes;
@@ -95,10 +97,8 @@ namespace Assets.Scripts.Objects
             return mat;
         }
 
-        public void Initialize(StrAnimationFile animation)
+        private void InitializeLayers()
         {
-            Anim = animation;
-
             layerObjects = new List<GameObject>(Anim.LayerCount);
             layerRenderers = new List<MeshRenderer>(Anim.LayerCount);
             layerMeshes = new List<Mesh>(Anim.LayerCount);
@@ -124,6 +124,14 @@ namespace Assets.Scripts.Objects
                 propBlocks.Add(block);
                 angles[i] = -1;
             }
+        }
+
+        public void Initialize(StrAnimationFile animation)
+        {
+            Anim = animation;
+            frameRenderer = AnimationBatcher != null ? AnimationBatcher.CreateFrameRenderer(this) : null;
+            if (frameRenderer == null)
+                InitializeLayers();
 
             time = 1f / Anim.FrameRate;
             frame = 0;
@@ -357,6 +365,12 @@ namespace Assets.Scripts.Objects
 
         private void UpdateAnimationFrame()
         {
+            if (frameRenderer != null)
+            {
+                AnimationBatcher.ShowFrame(frameRenderer, frame, hasLooped);
+                return;
+            }
+
             for (var i = 0; i < Anim.LayerCount; i++)
             {
                 if (Anim.Layers[i].AnimationCount == 0)
@@ -437,10 +451,11 @@ namespace Assets.Scripts.Objects
 
         void OnDestroy()
         {
-            if (!isInit)
-                return;
-            foreach (var m in layerMeshes)
-                Destroy(m);
+            if (layerMeshes != null)
+            {
+                foreach (var m in layerMeshes)
+                    Destroy(m);
+            }
             if (cullingGroup != null)
                 cullingGroup.Dispose();
         }
