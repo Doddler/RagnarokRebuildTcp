@@ -109,7 +109,7 @@ namespace Assets.Scripts.Effects
         private readonly List<Color32> colors = new();
         private readonly List<int> indices = new();
         private readonly List<Mesh> combinedMeshes = new();
-        private readonly ShadowBatch shadows = new();
+        private ShadowBatch shadows;
 
         internal static RoPrimitiveBatcher Register(RagnarokPrimitive primitive)
         {
@@ -207,6 +207,7 @@ namespace Assets.Scripts.Effects
                 var material = entry.Primitive.Material;
                 if (material == shadowMaterial)
                 {
+                    shadows ??= new ShadowBatch();
                     i += shadows.Draw(entries, i) - 1;
                     continue;
                 }
