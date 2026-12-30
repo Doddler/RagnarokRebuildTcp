@@ -39,7 +39,7 @@ Shader "Ragnarok/EffectShader"
             #pragma fragment frag
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
-            #pragma shader_feature MULTIPLY_ALPHA
+            #pragma multi_compile_local_fragment _ MULTIPLY_ALPHA
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
