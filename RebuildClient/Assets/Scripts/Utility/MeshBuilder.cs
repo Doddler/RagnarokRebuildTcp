@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 
 #if UNITY_EDITOR
@@ -43,6 +44,53 @@ namespace Assets.Scripts.Utility
         public void ClearVertex() => vertices.Clear();
 
         public bool HasMesh() => triangles.Count > 0;
+
+        internal Vector3 GetCenter()
+        {
+            var min = vertices[0];
+            var max = min;
+            for (var i = 1; i < vertices.Count; i++)
+            {
+                min = Vector3.Min(min, vertices[i]);
+                max = Vector3.Max(max, vertices[i]);
+            }
+
+            return (min + max) * 0.5f;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static float MultiplyAdd(float a, float b, float c) => (float)((double)a * b + c);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static Vector3 TransformVertex(in Matrix4x4 m, Vector3 v)
+        {
+            return new Vector3(
+                MultiplyAdd(m.m02, v.z, MultiplyAdd(m.m00, v.x, m.m01 * v.y)) + m.m03,
+                MultiplyAdd(m.m12, v.z, MultiplyAdd(m.m10, v.x, m.m11 * v.y)) + m.m13,
+                MultiplyAdd(m.m22, v.z, MultiplyAdd(m.m20, v.x, m.m21 * v.y)) + m.m23);
+        }
+
+        internal void AppendTo(List<Vector3> positions, List<Vector3> texCoords, List<Color32> tints, List<int> indices, in Matrix4x4 transform)
+        {
+            var offset = positions.Count;
+            for (var i = 0; i < vertices.Count; i++)
+                positions.Add(TransformVertex(transform, vertices[i]));
+
+            if (useUv3)
+                texCoords.AddRange(uv3s);
+            else
+                for (var i = 0; i < uvs.Count; i++)
+                    texCoords.Add(uvs[i]);
+
+            if (colors.Count > 0)
+                for (var i = 0; i < colors.Count; i++)
+                    tints.Add(colors[i]);
+            else
+                tints.AddRange(color32s);
+
+            for (var i = 0; i < triangles.Count; i++)
+                indices.Add(offset + triangles[i]);
+        }
 
         public void Clear()
         {
