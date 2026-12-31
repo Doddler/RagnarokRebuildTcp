@@ -14,9 +14,8 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
 {
     public static RoSpriteAndGroundItemBatcher Instance;
 
-    public bool EnableBatching = true;
-    public int AtlasInitialSliceCount = SpriteAtlasArray.DefaultSliceCount;
-    [ReadOnlyField] public Texture2DArray AtlasArrayView;
+    private RoBatchingFeature _settings;
+    [ReadOnlyField] public Texture AtlasArrayView;
 
     internal const int VertsPerQuad = 4;
     internal const int IndicesPerQuad = 6;
@@ -61,13 +60,23 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
     private MeshRenderer _batchRenderer;
 
     private static readonly Plane[] _frustumPlanes = new Plane[6];
+#if UNITY_EDITOR
+    private static readonly List<Plane[]> _sceneViewFrustums = new();
+    private static int _sceneViewCount;
+
+    private int[] _sceneViewOrder = Array.Empty<int>();
+    private int _sceneViewOrderCount;
+    private Camera _sortedSceneView;
+#endif
 
     // Single 3-pass material (Depth + Color + XRay). The XRay pass is drawn by RoSpriteXRayFeature.
     private Material _baseMaterial;
 
-    private bool _platformSupported = true;
+    private static int _lastGeneration;
+    private bool _platformSupported;
+    private Shader _atlasBlitShader;
     public int Generation { get; private set; }
-    public bool BatchingAvailable => EnableBatching && _platformSupported && isActiveAndEnabled;
+    public bool BatchingAvailable => _settings.SpritesEnabled && _platformSupported && isActiveAndEnabled;
 
     private SpriteAtlasArray _atlasArray;
     private Mesh _mesh;
@@ -84,6 +93,7 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         public bool InUse;
         public bool Written;
         public bool Hidden;
+        public bool Visible;
         public Texture2D Atlas;
         public SpriteAtlasRegion Region;
         public int[] Slots;
@@ -107,6 +117,8 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
     private int _entryHighWater;
 
     private int[] _sortValues = new int[InitialEntryCapacity];
+    private int _sortedCount;
+    private bool _indicesDirty;
     private EntrySortComparer _entrySortComparer;
 
     private sealed class EntrySortComparer : IComparer<int>
@@ -142,16 +154,18 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         Instance = this;
         _entrySortComparer ??= new EntrySortComparer(this);
 
-        _camera = GetComponent<Camera>();
+        _settings = RoBatchingFeature.Instance;
+        _camera = Camera.main;
+        _platformSupported = _settings.SupportsSpriteBatching(out _atlasBlitShader);
 
-        const CopyTextureSupport requiredCopySupport = CopyTextureSupport.Basic | CopyTextureSupport.DifferentTypes;
-        _platformSupported = SystemInfo.supports2DArrayTextures
-            && (SystemInfo.copyTextureSupport & requiredCopySupport) == requiredCopySupport;
-
-        Generation++;
+        Generation = ++_lastGeneration;
 
         SceneManager.sceneLoaded += OnSceneLoaded;
         SceneManager.sceneUnloaded += OnSceneUnloaded;
+#if UNITY_EDITOR
+        RenderPipelineManager.beginCameraRendering += BeginSceneView;
+        RenderPipelineManager.endCameraRendering += EndSceneView;
+#endif
 
         EnsureMaterials();
     }
@@ -162,6 +176,12 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
             Instance = null;
         SceneManager.sceneLoaded -= OnSceneLoaded;
         SceneManager.sceneUnloaded -= OnSceneUnloaded;
+#if UNITY_EDITOR
+        RenderPipelineManager.beginCameraRendering -= BeginSceneView;
+        RenderPipelineManager.endCameraRendering -= EndSceneView;
+        _sortedSceneView = null;
+        _sceneViewOrderCount = 0;
+#endif
 
         if (_batchRendererGo != null)
         {
@@ -182,6 +202,8 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         for (var i = 0; i < _entryHighWater; i++)
             _entries[i] = default;
         _entryHighWater = 0;
+        _sortedCount = 0;
+        _indicesDirty = false;
         _freeEntries.Clear();
 
         _atlasArray?.Dispose();
@@ -288,10 +310,10 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         handle = default;
         if (!BatchingAvailable || atlas == null || layerCount <= 0) return false;
 
-        EnsureBuffers();
-
-        _atlasArray ??= new SpriteAtlasArray(AtlasInitialSliceCount);
+        _atlasArray ??= new SpriteAtlasArray(_settings.AtlasInitialSliceCount, _atlasBlitShader);
         if (!_atlasArray.TryAdd(atlas, out var region)) return false;
+
+        EnsureBuffers();
         SyncArrayTexture();
 
         var slots = new int[layerCount];
@@ -345,6 +367,7 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
             if (_atlasArray != null && entry.Atlas != null)
                 _atlasArray.Release(entry.Atlas);
             _entries[handle.EntryId] = default;
+            _sortedCount = 0;
             _entrySeq[handle.EntryId]++;
             _freeEntries.Push(handle.EntryId);
         }
@@ -430,11 +453,12 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
 
             var region = entry.Region;
             var slots = entry.Slots;
+            var spriteUp = localToWorld.MultiplyVector(Vector3.up);
             float maxCornerSq = 0f;
             for (int layer = 0; layer < newLayerCount; layer++)
             {
                 int vb = layer * VertsPerQuad;
-                float cornerSq = WriteSlot(slots[layer], localToWorld, region,
+                float cornerSq = WriteSlot(slots[layer], localToWorld, spriteUp, region,
                     verts[vb + 0], verts[vb + 1], verts[vb + 2], verts[vb + 3],
                     uvs[vb + 0],   uvs[vb + 1],   uvs[vb + 2],   uvs[vb + 3],
                     vcolors[vb + 0], vcolors[vb + 1], vcolors[vb + 2], vcolors[vb + 3],
@@ -442,7 +466,8 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
                 if (cornerSq > maxCornerSq) maxCornerSq = cornerSq;
             }
 
-            entry.Radius = Mathf.Sqrt(maxCornerSq) + Mathf.Abs(p.vPos) + 1f;
+            float verticalOffset = p.vPos == 0f ? 0f : Mathf.Abs(p.vPos) * spriteUp.magnitude;
+            entry.Radius = Mathf.Sqrt(maxCornerSq) + verticalOffset + 1f;
             return true;
         }
     }
@@ -481,6 +506,7 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         }
 
         entry.SlotCount = newCount;
+        _indicesDirty = true;
         return true;
     }
 
@@ -513,11 +539,12 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         _mesh.SetVertexBufferParams(_quadCapacity * VertsPerQuad, VertexAttributes);
         _mesh.SetIndexBufferParams(_quadCapacity * IndicesPerQuad, IndexFormat.UInt16);
 
+        _indicesDirty = true;
         _dirtyMin = 0;
         _dirtyMax = _quadAllocated - 1;
     }
 
-    private float WriteSlot(int slot, Matrix4x4 localToWorld, in SpriteAtlasRegion region,
+    private float WriteSlot(int slot, Matrix4x4 localToWorld, Vector3 spriteUp, in SpriteAtlasRegion region,
         Vector3 c0, Vector3 c1, Vector3 c2, Vector3 c3,
         Vector2 u0, Vector2 u1, Vector2 u2, Vector2 u3,
         Color vc0, Color vc1, Color vc2, Color vc3,
@@ -530,8 +557,6 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         float sliceIdx = region.Slice;
 
         var anchor = new Vector3(localToWorld.m03, localToWorld.m13, localToWorld.m23);
-
-        var spriteUp = localToWorld.MultiplyVector(Vector3.up);
 
         var corner0 = localToWorld.MultiplyVector(c0);
         var corner1 = localToWorld.MultiplyVector(c1);
@@ -619,6 +644,9 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
             if (haveFrustum)
             {
                 GeometryUtility.CalculateFrustumPlanes(_camera, _frustumPlanes);
+#if UNITY_EDITOR
+                UpdateSceneViewFrustums();
+#endif
                 camPos = _camera.transform.position;
                 useSortAxis = _camera.transparencySortMode == TransparencySortMode.CustomAxis;
                 if (useSortAxis)
@@ -631,54 +659,31 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
 
             SyncBatchedTransforms();
 
-            int sortCount = 0;
+            int visibleCount = 0;
             using (_markerCullCollect.Auto())
             {
                 for (var i = 0; i < _entryHighWater; i++)
                 {
                     ref var entry = ref _entries[i];
-                    if (!entry.InUse || !entry.Written || entry.Hidden) continue;
-
-                    if (haveFrustum && IsCulled(entry.CullCenter, entry.Radius))
-                        continue;
+                    entry.Visible = entry.InUse && entry.Written && !entry.Hidden
+                        && (!haveFrustum || IsVisible(entry.CullCenter, entry.Radius));
+                    if (!entry.Visible) continue;
 
                     entry.SortDepth = useSortAxis
                         ? Vector3.Dot(entry.RootPos - camPos, sortAxis)
                         : (entry.RootPos - camPos).magnitude;
-                    _sortValues[sortCount] = i;
-                    sortCount++;
+                    visibleCount++;
                 }
             }
 
-            if (sortCount == 0)
+            if (visibleCount == 0)
             {
                 _batchRenderer.enabled = false;
                 return;
             }
 
-            using (_markerSort.Auto())
-                Array.Sort(_sortValues, 0, sortCount, _entrySortComparer);
-
-            int indexCount = 0;
-            using (_markerBuildIndices.Auto())
-            {
-                for (var s = 0; s < sortCount; s++)
-                {
-                    ref var sorted = ref _entries[_sortValues[s]];
-                    var slots = sorted.Slots;
-                    for (var q = 0; q < sorted.SlotCount; q++)
-                    {
-                        int vb = slots[q] * VertsPerQuad;
-                        _indices[indexCount + 0] = (ushort)(vb + 0);
-                        _indices[indexCount + 1] = (ushort)(vb + 1);
-                        _indices[indexCount + 2] = (ushort)(vb + 2);
-                        _indices[indexCount + 3] = (ushort)(vb + 1);
-                        _indices[indexCount + 4] = (ushort)(vb + 3);
-                        _indices[indexCount + 5] = (ushort)(vb + 2);
-                        indexCount += IndicesPerQuad;
-                    }
-                }
-            }
+            UpdateDrawOrder(visibleCount);
+            int indexCount = _indicesDirty ? BuildIndices(_sortValues) : 0;
 
             using (_markerUploadMesh.Auto())
             {
@@ -691,12 +696,66 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
                     _dirtyMax = int.MinValue;
                 }
 
-                _mesh.SetIndexBufferData(_indices, 0, 0, indexCount, FastUpdate);
-                _mesh.SetSubMesh(0, new SubMeshDescriptor(0, indexCount), FastUpdate);
+                if (indexCount > 0)
+                {
+                    _mesh.SetIndexBufferData(_indices, 0, 0, indexCount, FastUpdate);
+                    _mesh.SetSubMesh(0, new SubMeshDescriptor(0, indexCount), FastUpdate);
+                    _indicesDirty = false;
+                }
             }
 
             _batchRenderer.enabled = true;
         }
+    }
+
+    private void UpdateDrawOrder(int visibleCount)
+    {
+        using var _ = _markerSort.Auto();
+        if (visibleCount == _sortedCount && IsDrawOrderValid(_sortValues)) return;
+
+        _sortedCount = 0;
+        for (int i = 0; i < _entryHighWater; i++)
+        {
+            if (_entries[i].Visible)
+                _sortValues[_sortedCount++] = i;
+        }
+
+        Array.Sort(_sortValues, 0, _sortedCount, _entrySortComparer);
+        _indicesDirty = true;
+    }
+
+    private bool IsDrawOrderValid(int[] order)
+    {
+        for (int i = 0; i < _sortedCount; i++)
+        {
+            int id = order[i];
+            if (!_entries[id].Visible) return false;
+            if (i > 0 && _entrySortComparer.Compare(order[i - 1], id) > 0) return false;
+        }
+        return true;
+    }
+
+    private int BuildIndices(int[] order)
+    {
+        using var _ = _markerBuildIndices.Auto();
+        int indexCount = 0;
+        for (var s = 0; s < _sortedCount; s++)
+        {
+            ref var sorted = ref _entries[order[s]];
+            var slots = sorted.Slots;
+            for (var q = 0; q < sorted.SlotCount; q++)
+            {
+                int vb = slots[q] * VertsPerQuad;
+                _indices[indexCount + 0] = (ushort)(vb + 0);
+                _indices[indexCount + 1] = (ushort)(vb + 1);
+                _indices[indexCount + 2] = (ushort)(vb + 2);
+                _indices[indexCount + 3] = (ushort)(vb + 1);
+                _indices[indexCount + 4] = (ushort)(vb + 3);
+                _indices[indexCount + 5] = (ushort)(vb + 2);
+                indexCount += IndicesPerQuad;
+            }
+        }
+        return indexCount;
     }
 
     private void SyncBatchedTransforms()
@@ -761,14 +820,93 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         }
     }
 
-    private static bool IsCulled(Vector3 center, float radius)
+#if UNITY_EDITOR
+    private void BeginSceneView(ScriptableRenderContext context, Camera camera)
     {
-        for (var i = 0; i < 6; i++)
+        if (camera.cameraType != CameraType.SceneView || _sortedCount < 2 || _indicesDirty
+            || !_batchRenderer.enabled || !RoRenderUtil.CameraRendersCharacters(camera))
+            return;
+
+        var sorting = new SortingSettings(camera);
+        var axis = sorting.distanceMetric == DistanceMetric.CustomAxis
+            ? sorting.customAxis
+            : camera.transform.forward;
+        for (int i = 0; i < _sortedCount; i++)
         {
-            if (_frustumPlanes[i].GetDistanceToPoint(center) < -radius)
-                return true;
+            ref var entry = ref _entries[_sortValues[i]];
+            var offset = entry.RootPos - sorting.cameraPosition;
+            entry.SortDepth = sorting.distanceMetric == DistanceMetric.Perspective
+                ? offset.sqrMagnitude
+                : Vector3.Dot(offset, axis);
         }
+
+        if (IsDrawOrderValid(_sortValues)) return;
+
+        if (_sceneViewOrderCount != _sortedCount || !IsDrawOrderValid(_sceneViewOrder))
+        {
+            if (_sceneViewOrder.Length < _sortedCount)
+                _sceneViewOrder = new int[_sortValues.Length];
+            Array.Copy(_sortValues, _sceneViewOrder, _sortedCount);
+            Array.Sort(_sceneViewOrder, 0, _sortedCount, _entrySortComparer);
+            _sceneViewOrderCount = _sortedCount;
+        }
+
+        ApplyDrawOrder(_sceneViewOrder);
+        _sortedSceneView = camera;
+    }
+
+    private void EndSceneView(ScriptableRenderContext context, Camera camera)
+    {
+        if (_sortedSceneView != camera) return;
+        _sortedSceneView = null;
+        ApplyDrawOrder(_sortValues);
+    }
+
+    private void ApplyDrawOrder(int[] order)
+    {
+        int count = BuildIndices(order);
+        _mesh.SetIndexBufferData(_indices, 0, 0, count, FastUpdate);
+    }
+
+    private static void UpdateSceneViewFrustums()
+    {
+        _sceneViewCount = 0;
+        var views = UnityEditor.SceneView.sceneViews;
+        for (int i = 0; i < views.Count; i++)
+        {
+            var view = (UnityEditor.SceneView)views[i];
+            if (view == null || view.rootVisualElement.panel == null) continue;
+
+            var camera = view.camera;
+            if (camera == null || !RoRenderUtil.CameraRendersCharacters(camera)) continue;
+
+            if (_sceneViewCount == _sceneViewFrustums.Count)
+                _sceneViewFrustums.Add(new Plane[6]);
+            GeometryUtility.CalculateFrustumPlanes(camera, _sceneViewFrustums[_sceneViewCount++]);
+        }
+    }
+#endif
+
+    private static bool IsVisible(Vector3 center, float radius)
+    {
+        if (IntersectsFrustum(_frustumPlanes, center, radius)) return true;
+#if UNITY_EDITOR
+        for (int i = 0; i < _sceneViewCount; i++)
+        {
+            if (IntersectsFrustum(_sceneViewFrustums[i], center, radius)) return true;
+        }
+#endif
         return false;
+    }
+
+    private static bool IntersectsFrustum(Plane[] planes, Vector3 center, float radius)
+    {
+        for (var i = 0; i < planes.Length; i++)
+        {
+            if (planes[i].GetDistanceToPoint(center) < -radius)
+                return false;
+        }
+        return true;
     }
 
     public string DumpBatchState()

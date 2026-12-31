@@ -29,10 +29,8 @@ public class DamageIndicatorBatcher : MonoBehaviour
 	private static readonly int IsExp = Shader.PropertyToID("_IsExp");
 
 	public List<DamageIndicator> indicators = new();
-	public Mesh mesh;
-	public Shader shader;
-	public GameObject atlasBakerPrefab;
-	public bool EnableInstancing;
+	private RoBatchingFeature _settings;
+	private Mesh _mesh;
 
 	private Material _material;
 	private MaterialPropertyBlock _propertyBlock;
@@ -40,7 +38,8 @@ public class DamageIndicatorBatcher : MonoBehaviour
 	private BakeDamageIndicatorAtlas _baker;
 
 	private enum InstancingMode { None, StructuredBuffer, ConstantBuffer }
-	private InstancingMode _mode = InstancingMode.None;
+	private InstancingMode _supportedMode;
+	private InstancingMode _mode;
 
 	private const string KwStructured = "DI_STRUCTURED_BUFFER";
 	private const string KwCBuffer = "DI_CBUFFER_INSTANCING";
@@ -68,45 +67,48 @@ public class DamageIndicatorBatcher : MonoBehaviour
 	{
 		Instance = this;
 
-		var bakerGo = Instantiate(atlasBakerPrefab, transform);
+		_settings = RoBatchingFeature.Instance;
+		if (_settings == null)
+			return;
+
+		_mesh = _settings.DamageMesh;
+		var bakerGo = Instantiate(_settings.DamageAtlasBaker, transform);
 		bakerGo.transform.position = new Vector3(-5000, -5000, -5000);
 		_baker = bakerGo.GetComponent<BakeDamageIndicatorAtlas>();
 		_baker.BakeAtlas();
 
-		_material = new Material(shader);
+		_material = new Material(_settings.DamageShader);
 		_material.SetTexture(MainTex, _baker.damageIndicatorTexture);
 
-		_mode = SelectInstancingMode();
-		_material.enableInstancing = _mode != InstancingMode.None;
-		_material.DisableKeyword(KwStructured);
-		_material.DisableKeyword(KwCBuffer);
-
-		if (_mode == InstancingMode.StructuredBuffer)
-		{
-			_material.EnableKeyword(KwStructured);
-			_pool = new InstanceBufferPool<DamageIndicatorData>(1023 * 3);
-		}
-		else if (_mode == InstancingMode.ConstantBuffer)
-		{
-			_material.EnableKeyword(KwCBuffer);
-		}
-
 		_propertyBlock = new MaterialPropertyBlock();
+		if (SystemInfo.supportsInstancing)
+			_supportedMode = SystemInfo.supportsComputeShaders ? InstancingMode.StructuredBuffer : InstancingMode.ConstantBuffer;
+
+		UpdateInstancing();
+		RenderPipelineManager.beginCameraRendering += _settings.DrawDamageWhenDisabled;
 	}
 
-	private InstancingMode SelectInstancingMode()
+	private void UpdateInstancing()
 	{
-		if (!EnableInstancing || !SystemInfo.supportsInstancing)
-			return InstancingMode.None;
-		if (SystemInfo.supportsComputeShaders)
-			return InstancingMode.StructuredBuffer;
-		return InstancingMode.ConstantBuffer;
+		var mode = _settings.DamageIndicatorsEnabled ? _supportedMode : InstancingMode.None;
+		if (_mode == mode)
+			return;
+
+		_mode = mode;
+		_material.enableInstancing = mode != InstancingMode.None;
+		CoreUtils.SetKeyword(_material, KwStructured, mode == InstancingMode.StructuredBuffer);
+		CoreUtils.SetKeyword(_material, KwCBuffer, mode == InstancingMode.ConstantBuffer);
+		if (mode == InstancingMode.StructuredBuffer)
+			_pool ??= new InstanceBufferPool<DamageIndicatorData>(1023 * 3);
 	}
 
 	private void OnDisable()
 	{
 		if (Instance == this)
 			Instance = null;
+
+		if (_settings != null)
+			RenderPipelineManager.beginCameraRendering -= _settings.DrawDamageWhenDisabled;
 
 		if (_baker != null)
 			Destroy(_baker.gameObject);
@@ -118,6 +120,7 @@ public class DamageIndicatorBatcher : MonoBehaviour
 		}
 
 		_pool?.Dispose();
+		_mode = InstancingMode.None;
 		_pool = null;
 	}
 
@@ -125,8 +128,13 @@ public class DamageIndicatorBatcher : MonoBehaviour
 	{
         if (GameConfig.Data == null) return;
 
-		_material.SetFloat(Spacing, GameConfig.Data.DamageSpacingSize);
+		if (_material != null)
+		{
+			UpdateInstancing();
+			_material.SetFloat(Spacing, GameConfig.Data.DamageSpacingSize);
+		}
 
+		int instanceCount = 0;
 		for (int i = indicators.Count - 1; i >= 0; i--)
 		{
 			var di = indicators[i];
@@ -136,16 +144,20 @@ public class DamageIndicatorBatcher : MonoBehaviour
 				di.OnRemoved();
 				indicators.RemoveAt(i);
 			}
+			else if (!di.UseTmpFallback)
+			{
+				instanceCount++;
+			}
 		}
 
 		if (_mode == InstancingMode.StructuredBuffer)
-			PrepareInstanceData();
+			PrepareInstanceData(instanceCount);
 	}
 
-	// Called by RoDamageIndicatorFeature inside the URP render pass, per rendering camera.
+	// Called by RoBatchingFeature inside the URP render pass, per rendering camera.
 	public void EmitDraws(RasterCommandBuffer cmd, Camera cam)
 	{
-		if (cam == null || _material == null || mesh == null || indicators.Count == 0)
+		if (cam == null || _material == null || _mesh == null || indicators.Count == 0)
 			return;
 
 		var rotation = cam.transform.rotation * Quaternion.Euler(0, 180, 0);
@@ -160,7 +172,7 @@ public class DamageIndicatorBatcher : MonoBehaviour
 
 	private void BuildIndividualDraws(RasterCommandBuffer cmd, Quaternion rotation)
 	{
-		for (int i = indicators.Count - 1; i >= 0; i--)
+		for (int i = 0; i < indicators.Count; i++)
 		{
 			var di = indicators[i];
 			if (di.UseTmpFallback) continue;
@@ -181,7 +193,7 @@ public class DamageIndicatorBatcher : MonoBehaviour
 			_propertyBlock.SetFloat(IsExp, di.type == TextIndicatorType.Experience ? 1 : 0);
 
 			var trs = Matrix4x4.TRS(di.pos, rotation, new Vector3(di.size, di.size, 1f));
-			cmd.DrawMesh(mesh, trs, _material, 0, 0, _propertyBlock);
+			cmd.DrawMesh(_mesh, trs, _material, 0, 0, _propertyBlock);
 		}
 	}
 
@@ -198,11 +210,11 @@ public class DamageIndicatorBatcher : MonoBehaviour
 
 	// Camera-independent: fill the structured buffer + a position/size snapshot once per frame
 	// (LateUpdate), so EmitStructuredDraws never calls GraphicsBuffer.SetData inside the render pass.
-	private void PrepareInstanceData()
+	private void PrepareInstanceData(int instanceCount)
 	{
 		if (_pool == null) return;
 
-		_pool.BeginFrame();
+		_pool.BeginFrame(instanceCount);
 		_structuredBatches.Clear();
 		_structuredXforms.Clear();
 
@@ -256,7 +268,7 @@ public class DamageIndicatorBatcher : MonoBehaviour
 			_propertyBlock.Clear();
 			_propertyBlock.SetBuffer(Instances, _pool.Instances);
 			_propertyBlock.SetInt(BaseInstance, baseInstance);
-			cmd.DrawMeshInstanced(mesh, 0, _material, 0, _matrices, count, _propertyBlock);
+			cmd.DrawMeshInstanced(_mesh, 0, _material, 0, _matrices, count, _propertyBlock);
 		}
 	}
 
@@ -292,7 +304,7 @@ public class DamageIndicatorBatcher : MonoBehaviour
 		_propertyBlock.SetVectorArray(DIColor, _diColors);
 		_propertyBlock.SetVectorArray(DIParams0, _diParams0);
 		_propertyBlock.SetVectorArray(DIParams1, _diParams1);
-		cmd.DrawMeshInstanced(mesh, 0, _material, 0, _matrices, count, _propertyBlock);
+		cmd.DrawMeshInstanced(_mesh, 0, _material, 0, _matrices, count, _propertyBlock);
 	}
 
 }

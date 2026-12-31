@@ -26,6 +26,9 @@ namespace Assets.Scripts.Network
         private SpriteBatchHandle _batchHandle;
         private bool _registered;
         private int _instanceId;
+        private Sprite _lastWriteSprite;
+        private Color _lastWriteColor;
+        private Matrix4x4 _lastWriteMatrix;
 
         private static Material spriteMaterial;
         private static readonly int OffsetPropID = Shader.PropertyToID("_Offset");
@@ -197,6 +200,14 @@ namespace Assets.Scripts.Network
                 return;
             }
 
+            var spriteTransform = SpriteRenderer.transform;
+            var localToWorld = RoSpriteAndGroundItemBatcher.BillboardBakeMatrix(spriteTransform);
+            if (_registered
+                && Sprite == _lastWriteSprite
+                && _color == _lastWriteColor
+                && localToWorld == _lastWriteMatrix)
+                return;
+
             if (!_registered)
             {
                 if (!batcher.TryRegister(Sprite.texture, 1, out _batchHandle))
@@ -240,13 +251,17 @@ namespace Assets.Scripts.Network
                 rootPos = transform.position,
             };
 
-            if (!batcher.WriteSprite(ref _batchHandle, SpriteRenderer.transform.localToWorldMatrix,
-                SpriteRenderer.transform, transform,
-                BatchVerts, BatchUvs, BatchColors, p))
+            if (!batcher.WriteSprite(ref _batchHandle, localToWorld, spriteTransform, transform,
+                BatchVerts, BatchUvs, BatchColors, p, cameraFacing: true))
             {
                 _registered = false;
                 SpriteRenderer.enabled = true;
+                return;
             }
+
+            _lastWriteSprite = Sprite;
+            _lastWriteColor = _color;
+            _lastWriteMatrix = localToWorld;
         }
     }
 }

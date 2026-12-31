@@ -97,6 +97,8 @@ namespace Assets.Scripts.Effects
         private static Dictionary<SpriteAtlas, Dictionary<string, Sprite>> cachedAtlasSprites = new();
         private static readonly int Offset = Shader.PropertyToID("_Offset");
 
+        internal static Material ShadowMaterial => materialList?[(int)EffectMaterialType.ShadowMaterial];
+
         public static void PrepareEffectSprite(string spriteName)
         {
             if (projectileSprites.ContainsKey(spriteName) || loadingSprites.ContainsKey(spriteName))

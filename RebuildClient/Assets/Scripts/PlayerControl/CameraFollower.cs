@@ -303,6 +303,7 @@ namespace Assets.Scripts
             //CurLookAt = Target.transform.position;
             TargetFollow = CurLookAt;
             Camera = GetComponent<Camera>();
+            RoBatchingFeature.Initialize();
             //MoveTo = Target.transform.position;
 
             WalkProvider = GameObject.FindObjectOfType<RoWalkDataProvider>();

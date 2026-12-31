@@ -122,11 +122,14 @@ internal sealed class GrowableBuffer<T> : IDisposable where T : struct
 		Buffer = new GraphicsBuffer(_target, Capacity, Stride);
 	}
 
-	public void BeginFrame() => Cursor = 0;
+	public void BeginFrame(int requiredCapacity)
+	{
+		EnsureCapacity(requiredCapacity);
+		Cursor = 0;
+	}
 
 	public int Append(Array data, int srcStart, int count)
 	{
-		EnsureCapacity(Cursor + count);
 		Buffer.SetData(data, srcStart, Cursor, count);
 		int baseIndex = Cursor;
 		Cursor += count;
@@ -171,10 +174,10 @@ internal sealed class InstanceBufferPool<T> : IDisposable where T : struct
 		};
 	}
 
-	public void BeginFrame()
+	public void BeginFrame(int instanceCount)
 	{
 		_frameSlot = Time.frameCount % FramesInFlight;
-		_instances[_frameSlot].BeginFrame();
+		_instances[_frameSlot].BeginFrame(instanceCount);
 	}
 
 	public int AppendInstances(T[] data, int start, int count) => _instances[_frameSlot].Append(data, start, count);

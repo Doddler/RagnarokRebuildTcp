@@ -15,6 +15,10 @@ namespace Assets.Scripts.Effects
         private MeshFilter mf;
         private Mesh mesh;
         private BillboardObject billboard;
+        private RoPrimitiveBatcher batcher;
+
+        internal MeshBuilder Geometry => mb;
+        internal Vector3 MeshCenter { get; private set; }
         
         public Material Material;
         public UnityEngine.Object disposableComponent; 
@@ -43,7 +47,7 @@ namespace Assets.Scripts.Effects
         public int Step;
         public bool IsStepFrame;
         public bool SkipClearingMeshBuilder = false;
-        public bool SkipApplyingMeshFromBuilder = false;
+        public bool UpdateColorsOnly = false;
 
         public float CurrentFrameTime => IsStepFrame ? 1 / 60f : 0f;
 
@@ -79,14 +83,6 @@ namespace Assets.Scripts.Effects
             return cached;
         }
 
-        public Mesh GetMesh() => mesh;
-
-        public void SetMesh(Mesh updatedMesh)
-        {
-            mesh = updatedMesh;
-            mf.sharedMesh = updatedMesh;
-        }
-
         public static RagnarokPrimitive Create()
         {
             var go = new GameObject("Primitive");
@@ -100,8 +96,23 @@ namespace Assets.Scripts.Effects
             CurrentPos = Step * (1 / 60f);
         }
         
+        private void OnDestroy()
+        {
+            if (batcher != null)
+            {
+                batcher.Remove(this);
+                Destroy(mesh);
+            }
+        }
+
         public void Reset()
         {
+            if (batcher != null)
+            {
+                batcher.Remove(this);
+                batcher = null;
+            }
+
             Duration = 0;
             FrameDuration = 0;
             CurrentPos = 0;
@@ -122,6 +133,7 @@ namespace Assets.Scripts.Effects
             Material = null;
             if (mr)
             {
+                mr.enabled = false;
                 mr.material = null;
                 mf.sharedMesh = null;
             }
@@ -148,8 +160,8 @@ namespace Assets.Scripts.Effects
             Velocity = Vector3.zero;
             Acceleration = Vector3.zero;
             EventTrigger = null;
-            SkipApplyingMeshFromBuilder = false;
             SkipClearingMeshBuilder = false;
+            UpdateColorsOnly = false;
             for (var i = 0; i < 4; i++)
                 Flags[i] = 0;
             #if DEBUG
@@ -170,7 +182,8 @@ namespace Assets.Scripts.Effects
         public void EndPrimitive()
         {
             IsActive = false;
-            mr.enabled = false;
+            if (mr != null)
+                mr.enabled = false;
         }
 
         public void CreateParts(int count)
@@ -208,6 +221,20 @@ namespace Assets.Scripts.Effects
                 mb = EffectPool.BorrowMeshBuilder();
             if (mesh == null)
                 mesh = EffectPool.BorrowMesh();
+
+            Material = material;
+            batcher = RoPrimitiveBatcher.Register(this);
+            if (batcher == null)
+                PrepareRenderer();
+
+            PrimitiveData = EffectPool.BorrowData(PrimitiveType); //RagnarokEffectData.NewPrimitiveData(PrimitiveType);
+
+            IsActive = true;
+            IsDirty = true;
+        }
+
+        private void PrepareRenderer()
+        {
             if (mr == null)
             {
                 mr = gameObject.AddComponent<MeshRenderer>();
@@ -219,16 +246,9 @@ namespace Assets.Scripts.Effects
             if (mf == null)
                 mf = gameObject.AddComponent<MeshFilter>();
 
-            Material = material;
             mr.material = Material;
             mr.enabled = true;
             mf.sharedMesh = mesh;
-
-
-            PrimitiveData = EffectPool.BorrowData(PrimitiveType); //RagnarokEffectData.NewPrimitiveData(PrimitiveType);
-
-            IsActive = true;
-            IsDirty = true;
         }
 
         public void AddTriangle(Vector3 vert1, Vector3 vert2, Vector3 vert3, Vector3 uv1,
@@ -556,7 +576,7 @@ namespace Assets.Scripts.Effects
             if (UpdateHandler != null)
                 UpdateHandler(this);
             
-            if (!IsActive)
+            if (!IsActive && mr != null)
                 mr.enabled = false;
             
             Velocity += Acceleration * Time.deltaTime;
@@ -577,9 +597,19 @@ namespace Assets.Scripts.Effects
             return IsActive;
         }
 
+        internal Mesh UpdateMesh()
+        {
+            if (!UpdateColorsOnly || mesh.vertexCount == 0)
+                return mb.ApplyToMesh(mesh);
+
+            mb.ApplyColors(mesh);
+            return mesh;
+        }
+
         public void RenderPrimitive()
         {
-            mr.enabled = IsActive;
+            if (batcher == null)
+                mr.enabled = IsActive;
             if (!IsActive)
                 return;
             
@@ -589,10 +619,16 @@ namespace Assets.Scripts.Effects
             if (RenderHandler != null)
             {
                 RenderHandler(this, mb);
-                if (SkipApplyingMeshFromBuilder)
+                if (batcher != null)
+                {
+                    if (!UpdateColorsOnly && mb.HasMesh())
+                        MeshCenter = mb.GetCenter();
                     return;
-                
-                if (mb.HasMesh())
+                }
+
+                if (UpdateColorsOnly)
+                    mb.ApplyColors(mesh);
+                else if (mb.HasMesh())
                 {
                     var m = mb.ApplyToMesh(mesh);
                     // Debug.Log(m.colors32[0]);

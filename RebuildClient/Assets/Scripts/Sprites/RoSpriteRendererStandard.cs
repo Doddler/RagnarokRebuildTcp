@@ -1,6 +1,5 @@
 using Assets.Scripts.Effects;
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using Assets.Scripts.MapEditor;
 using Assets.Scripts.UI.ConfigWindow;
@@ -69,15 +68,10 @@ namespace Assets.Scripts.Sprites
 
         private SpriteBatchHandle _batchHandle;
         private bool _registered;
-        private bool _useFallback;
         private MeshArrays _meshArrays;
         private RoSpriteRendererStandard _rootRenderer;
         private Texture2D _registeredAtlas;
-        private bool _batchRejected;
-        private int _rejectedGeneration;
-        private float _nextBatchRetryTime;
         private int _instanceId;
-        private const float BatchRetryDelay = 0f;
 
         private BillboardObject _billboard;
         private bool _billboardResolved;
@@ -90,7 +84,6 @@ namespace Assets.Scripts.Sprites
         private bool _lastWriteHidden;
         private int _lastWriteRootOrder;
         private float _lastWriteVPos;
-        private bool _hasBeenPositioned;
 
         private bool _hasRebuiltOnce;
         private int _lastRebuiltAction = -1;
@@ -405,36 +398,22 @@ namespace Assets.Scripts.Sprites
             bool rebuilt = UpdateCameraFacing();
 
             var batcher = RoSpriteAndGroundItemBatcher.Instance;
-            if (_batchRejected && batcher != null
-                && (_rejectedGeneration != batcher.Generation || Time.unscaledTime >= _nextBatchRetryTime))
-                _batchRejected = false;
-            bool wantFallback = OverrideMaterial != null
-                || batcher == null
-                || !batcher.BatchingAvailable
-                || _batchRejected;
-            if (wantFallback != _useFallback)
+            bool useFallback = OverrideMaterial != null || batcher == null || !batcher.BatchingAvailable;
+            if (!useFallback && isActiveAndEnabled && SpriteData != null && _meshArrays.Vertices != null)
             {
-                _useFallback = wantFallback;
-                if (_useFallback && _registered)
-                {
-                    if (RoSpriteAndGroundItemBatcher.Instance != null)
-                        RoSpriteAndGroundItemBatcher.Instance.Unregister(ref _batchHandle);
-                    _registered = false;
-                }
+                if (_meshArrays.Vertices.Length == 0)
+                    UnregisterFromBatcher(batcher);
+                else
+                    useFallback = !TryWriteToBatcher(batcher);
             }
 
-            if (_useFallback)
+            if (useFallback)
             {
+                UnregisterFromBatcher(batcher);
                 UpdateFallbackRenderer();
             }
-            else
-            {
-                if (MeshRenderer != null && MeshRenderer.enabled)
-                    MeshRenderer.enabled = false;
-
-                if (SpriteData != null && _meshArrays.Vertices != null)
-                    WriteToBatcher();
-            }
+            else if (MeshRenderer != null && MeshRenderer.enabled)
+                MeshRenderer.enabled = false;
 
             return rebuilt;
         }
@@ -473,18 +452,6 @@ namespace Assets.Scripts.Sprites
             MeshRenderer.SetPropertyBlock(propertyBlock, 0);
         }
 
-        private void RejectBatching(RoSpriteAndGroundItemBatcher batcher)
-        {
-            _registered = false;
-            _batchHandle = default;
-            _registeredAtlas = null;
-            _batchRejected = true;
-            _rejectedGeneration = batcher.Generation;
-            _nextBatchRetryTime = Time.unscaledTime + BatchRetryDelay;
-            _useFallback = true;
-            UpdateFallbackRenderer();
-        }
-
         internal int CachedInstanceId => _instanceId != 0 ? _instanceId : _instanceId = GetInstanceID();
 
         private RoSpriteRendererStandard ResolveRootRenderer()
@@ -503,13 +470,8 @@ namespace Assets.Scripts.Sprites
             return this;
         }
 
-        private void WriteToBatcher()
+        private bool TryWriteToBatcher(RoSpriteAndGroundItemBatcher batcher)
         {
-            var batcher = RoSpriteAndGroundItemBatcher.Instance;
-            if (batcher == null) return;
-            if (_meshArrays.Vertices == null) return;
-            if (!isActiveAndEnabled) return; //a dying renderer must not re-register after OnDisable already unregistered
-
             if (_registered && !batcher.IsValidHandle(_batchHandle))
             {
                 _registered = false;
@@ -520,27 +482,20 @@ namespace Assets.Scripts.Sprites
 
             if (_registered && _registeredAtlas != SpriteData.Atlas)
             {
-                batcher.Unregister(ref _batchHandle);
-                _registered = false;
-                _registeredAtlas = null;
+                UnregisterFromBatcher(batcher);
                 _dirty = true;
             }
 
             if (!_registered)
             {
-                int layerCount = _meshArrays.Vertices.Length / 4;
-                if (layerCount <= 0) return;
+                int layerCount = _meshArrays.Vertices.Length / RoSpriteAndGroundItemBatcher.VertsPerQuad;
                 if (!batcher.TryRegister(SpriteData.Atlas, layerCount, out _batchHandle))
-                {
-                    RejectBatching(batcher);
-                    return;
-                }
+                    return false;
                 _registeredAtlas = SpriteData.Atlas;
                 _registered = true;
                 _dirty = true;
             }
 
-            var pos = transform.position;
             if (!_billboardResolved)
             {
                 _billboard = GetComponentInParent<BillboardObject>(true);
@@ -551,14 +506,6 @@ namespace Assets.Scripts.Sprites
             var localToWorld = cameraFacing
                 ? RoSpriteAndGroundItemBatcher.BillboardBakeMatrix(transform)
                 : transform.localToWorldMatrix;
-
-            if (!_hasBeenPositioned)
-            {
-                if (pos.sqrMagnitude < 0.0001f)
-                    return;
-                _hasBeenPositioned = true;
-                _dirty = true;
-            }
 
             var root = ResolveRootRenderer();
             int rootOrder = root.EffectiveSortingOrder();
@@ -572,7 +519,7 @@ namespace Assets.Scripts.Sprites
                 && rootOrder == _lastWriteRootOrder
                 && ShaderYOffset == _lastWriteVPos)
             {
-                return;
+                return true;
             }
 
             var p = new SpriteRenderParams
@@ -592,10 +539,7 @@ namespace Assets.Scripts.Sprites
             if (!batcher.WriteSprite(ref _batchHandle, localToWorld,
                 transform, root.transform,
                 _meshArrays.Vertices, _meshArrays.Uv, _meshArrays.Colors, p, cameraFacing))
-            {
-                RejectBatching(batcher);
-                return;
-            }
+                return false;
 
             _lastWriteMatrix = localToWorld;
             _lastWriteColor = Color;
@@ -604,42 +548,23 @@ namespace Assets.Scripts.Sprites
             _lastWriteHidden = IsHidden;
             _lastWriteRootOrder = rootOrder;
             _lastWriteVPos = ShaderYOffset;
-            _batchRejected = false;
             _dirty = false;
+            return true;
         }
 
-        private void OnEnable()
+        private void UnregisterFromBatcher(RoSpriteAndGroundItemBatcher batcher)
         {
-            StartCoroutine(WaitSpriteDataThenRegister());
-        }
+            if (!_registered) return;
 
-        private IEnumerator WaitSpriteDataThenRegister()
-        {
-            while (!SpriteData || !isInitialized || _mesh == null)
-                yield return null;
-
-            StampMeshArrays();
-
-            if (OverrideMaterial != null)
-            {
-                _useFallback = true;
-                if (MeshRenderer != null) MeshRenderer.enabled = true;
-            }
-            else
-            {
-                _useFallback = false;
-                if (MeshRenderer != null) MeshRenderer.enabled = false;
-            }
+            if (batcher != null)
+                batcher.Unregister(ref _batchHandle);
+            _registered = false;
+            _registeredAtlas = null;
         }
 
         private void OnDisable()
         {
-            if (_registered)
-            {
-                if (RoSpriteAndGroundItemBatcher.Instance != null)
-                    RoSpriteAndGroundItemBatcher.Instance.Unregister(ref _batchHandle);
-                _registered = false;
-            }
+            UnregisterFromBatcher(RoSpriteAndGroundItemBatcher.Instance);
         }
     }
 }
