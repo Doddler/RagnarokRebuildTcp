@@ -4,10 +4,9 @@ using UnityEngine;
 
 public partial class RoSpriteAndGroundItemBatcher
 {
-    public bool EnableTickGroups = true;
-    [HideInInspector] public int TickThreshold = 200;
-    [HideInInspector] public int TickMaxGroups = 6;
-    [HideInInspector] public float TickHotRadius = 15f;
+    private const int TickThreshold = 200;
+    private const int TickMaxGroups = 6;
+    private const float TickHotRadius = 15f;
 
     private static readonly List<RoSpriteAnimator> _registeredAnimators = new();
 
@@ -43,7 +42,7 @@ public partial class RoSpriteAndGroundItemBatcher
 
     public bool ShouldTickAnimator(RoSpriteAnimator a)
     {
-        if (!EnableTickGroups) return true;
+        if (!_settings.TickGroupsEnabled) return true;
         if (_rootAnimatorCountFrame != Time.frameCount)
         {
             _rootAnimatorCountFrame = Time.frameCount;

@@ -5,7 +5,7 @@ using UnityEngine.Rendering.Universal;
 
 // Draws floating damage numbers after transparents. The batcher emits its draws into the
 // render-graph raster pass.
-public class RoDamageIndicatorFeature : ScriptableRendererFeature
+public partial class RoBatchingFeature
 {
     private sealed class DamageIndicatorPass : ScriptableRenderPass
     {
@@ -58,8 +58,17 @@ public class RoDamageIndicatorFeature : ScriptableRendererFeature
 
     public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
     {
-        if (DamageIndicatorBatcher.Instance == null)
+        renderer.EnqueuePass(_pass);
+    }
+
+    internal void DrawDamageWhenDisabled(ScriptableRenderContext context, Camera camera)
+    {
+        if (isActive || DamageIndicatorBatcher.Instance.indicators.Count == 0)
             return;
+
+        var renderer = camera.TryGetComponent<UniversalAdditionalCameraData>(out var data)
+            ? data.scriptableRenderer
+            : UniversalRenderPipeline.asset.scriptableRenderer;
         renderer.EnqueuePass(_pass);
     }
 }

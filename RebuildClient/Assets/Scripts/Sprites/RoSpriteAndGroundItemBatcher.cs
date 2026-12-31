@@ -14,9 +14,7 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
 {
     public static RoSpriteAndGroundItemBatcher Instance;
 
-    public bool EnableBatching = true;
-    public int AtlasInitialSliceCount = SpriteAtlasArray.DefaultSliceCount;
-    public Shader AtlasBlitShader;
+    private RoBatchingFeature _settings;
     [ReadOnlyField] public Texture AtlasArrayView;
 
     internal const int VertsPerQuad = 4;
@@ -75,10 +73,10 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
     private Material _baseMaterial;
 
     private static int _lastGeneration;
-    private bool _platformSupported = true;
-    private bool _useAtlasBlit;
+    private bool _platformSupported;
+    private Shader _atlasBlitShader;
     public int Generation { get; private set; }
-    public bool BatchingAvailable => EnableBatching && _platformSupported && isActiveAndEnabled;
+    public bool BatchingAvailable => _settings.SpritesEnabled && _platformSupported && isActiveAndEnabled;
 
     private SpriteAtlasArray _atlasArray;
     private Mesh _mesh;
@@ -156,14 +154,9 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         Instance = this;
         _entrySortComparer ??= new EntrySortComparer(this);
 
-        _camera = GetComponent<Camera>();
-
-        const CopyTextureSupport requiredCopySupport = CopyTextureSupport.Basic | CopyTextureSupport.DifferentTypes;
-        _useAtlasBlit = Application.platform == RuntimePlatform.WebGLPlayer
-            && SystemInfo.graphicsDeviceType == GraphicsDeviceType.OpenGLES3;
-        _platformSupported = SystemInfo.supports2DArrayTextures && (_useAtlasBlit
-            ? AtlasBlitShader && AtlasBlitShader.isSupported
-            : (SystemInfo.copyTextureSupport & requiredCopySupport) == requiredCopySupport);
+        _settings = RoBatchingFeature.Instance;
+        _camera = Camera.main;
+        _platformSupported = _settings.SupportsSpriteBatching(out _atlasBlitShader);
 
         Generation = ++_lastGeneration;
 
@@ -317,7 +310,7 @@ public partial class RoSpriteAndGroundItemBatcher : MonoBehaviour
         handle = default;
         if (!BatchingAvailable || atlas == null || layerCount <= 0) return false;
 
-        _atlasArray ??= new SpriteAtlasArray(AtlasInitialSliceCount, _useAtlasBlit ? AtlasBlitShader : null);
+        _atlasArray ??= new SpriteAtlasArray(_settings.AtlasInitialSliceCount, _atlasBlitShader);
         if (!_atlasArray.TryAdd(atlas, out var region)) return false;
 
         EnsureBuffers();

@@ -52,7 +52,7 @@ namespace Assets.Scripts.Objects
 
         internal MeshRenderer CreateFrameRenderer(RoEffectRenderer effect)
         {
-            if (!RoEffectBatchingFeature.IsEnabled() || !SupportsPlayback(effect))
+            if (!RoBatchingFeature.EffectsEnabled || !SupportsPlayback(effect))
                 return null;
 
             if (Animation != effect.Anim || Frames.Length != GetFrameCount(effect))

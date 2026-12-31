@@ -113,7 +113,7 @@ namespace Assets.Scripts.Effects
 
         internal static RoPrimitiveBatcher Register(RagnarokPrimitive primitive)
         {
-            if (primitive.RenderHandler == null || primitive.Material == null || !RoEffectBatchingFeature.IsEnabled())
+            if (primitive.RenderHandler == null || primitive.Material == null || !RoBatchingFeature.EffectsEnabled)
                 return null;
 
             var group = primitive.Effect.SortingGroup;

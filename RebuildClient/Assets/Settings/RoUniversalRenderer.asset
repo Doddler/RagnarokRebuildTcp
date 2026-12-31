@@ -9,10 +9,20 @@ MonoBehaviour:
   m_GameObject: {fileID: 0}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 8f3055dd68de98d47a2867a5c678428c, type: 3}
-  m_Name: RoDamageIndicatorFeature
-  m_EditorClassIdentifier: Assembly-CSharp::RoDamageIndicatorFeature
+  m_Script: {fileID: 11500000, guid: 78b34b229bc94e0184ec73bba341d475, type: 3}
+  m_Name: RoBatchingFeature
+  m_EditorClassIdentifier: Assembly-CSharp::RoBatchingFeature
   m_Active: 1
+  BatchSprites: 1
+  BatchDamageIndicators: 1
+  BatchEffects: 1
+  EnableTickGroups: 1
+  AtlasInitialSliceCount: 3
+  AtlasBlitShader: {fileID: 4800000, guid: a9359113d0704aea8e88a91532b6ad0d, type: 3}
+  DamageMesh: {fileID: -3152152369188721112, guid: 78cda06fc897e73409f28d6c18d4c2b8, type: 3}
+  DamageShader: {fileID: 4800000, guid: 3d87d564762fac84a9d5b56b3d80450d, type: 3}
+  DamageAtlasBaker: {fileID: 8372582974696033626, guid: 96209f5e9e4fa0744959d913de3a4561,
+    type: 3}
 --- !u!114 &11400000
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -45,8 +55,7 @@ MonoBehaviour:
   - {fileID: -2042108381592360230}
   - {fileID: 8829110293847562001}
   - {fileID: 7712044698213355001}
-  - {fileID: 5876242150099213618}
-  m_RendererFeatureMap: d3b9309f49cf452c892505402a1a1044daea561a3ff9a8e31157879b084d877af90df1f8caaf066b325dd7121a9b8c51
+  m_RendererFeatureMap: d3b9309f49cf452c892505402a1a1044daea561a3ff9a8e31157879b084d877af90df1f8caaf066b
   m_UseNativeRenderPass: 0
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
@@ -102,19 +111,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 23db4c3ae1b48164a9781cf3e659cc99, type: 3}
   m_Name: RoSpriteXRayFeature
   m_EditorClassIdentifier: Assembly-CSharp::RoSpriteXRayFeature
-  m_Active: 1
---- !u!114 &5876242150099213618
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 78b34b229bc94e0184ec73bba341d475, type: 3}
-  m_Name: RoEffectBatchingFeature
-  m_EditorClassIdentifier: Assembly-CSharp::RoEffectBatchingFeature
   m_Active: 1
 --- !u!114 &7712044698213355001
 MonoBehaviour:

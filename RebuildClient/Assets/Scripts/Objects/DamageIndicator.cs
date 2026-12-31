@@ -91,7 +91,7 @@ public class DamageIndicator
 
 		var isBakedMiss = type == TextIndicatorType.Miss && value == "Miss";
 		var isNumeric = int.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out this.value);
-		UseTmpFallback = !isBakedMiss && !isNumeric;
+		UseTmpFallback = RoBatchingFeature.Instance == null || (!isBakedMiss && !isNumeric);
 
 		if (UseTmpFallback)
 		{
