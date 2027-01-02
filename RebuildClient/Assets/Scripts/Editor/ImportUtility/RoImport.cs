@@ -14,7 +14,7 @@ namespace Assets.Scripts.ImportUtility
         public string Id { get; protected set; }
         public string DisplayName { get; protected set; }
 
-        protected string CatalogPath;
+        // protected string CatalogPath;
         protected string[] BasePaths;
         protected string TargetPath;
         protected string[] AllowedExtensions;
@@ -33,7 +33,7 @@ namespace Assets.Scripts.ImportUtility
         {
             Id = displayName.ToLower();
             DisplayName = displayName;
-            CatalogPath = catalogPath;
+            // CatalogPath = catalogPath;
             BasePaths = basePaths;
             TargetPath = targetPath;
             AllowedExtensions = allowedExtensions;
@@ -42,6 +42,7 @@ namespace Assets.Scripts.ImportUtility
 
         protected abstract IReadOnlyList<RoImportEntry> GetImportPlan(RoImportContext context);
         public abstract int GetProfileResourceCount(RoImportProfile profile);
+        public abstract void RefreshCatalog(string catalogPath);
 
 
         public virtual IReadOnlyList<RoImportEntry> PreProcess(RoImportContext context)
@@ -82,6 +83,7 @@ namespace Assets.Scripts.ImportUtility
                     switch (status)
                     {
                         case RoImportStatus.SUCCESS:
+                            OnFileCopied(targetPath);
                             Debug.Log($"[{DisplayName}] Successfully copied {targetPath}");
                             break;
                         case RoImportStatus.SKIPPED:
@@ -103,6 +105,8 @@ namespace Assets.Scripts.ImportUtility
                     Success++;
             }
         }
+
+        protected virtual void OnFileCopied(string targetPath) { }
 
         public virtual void PostProcess(RoImportContext context, IReadOnlyList<RoImportEntry> importPlan)
         {
@@ -144,14 +148,18 @@ namespace Assets.Scripts.ImportUtility
             Config.TargetPath,
             Config.AllowedExtensions
         )
+        { }
+
+        public void RefreshData(string dataPath, string catalogPath)
         {
-            Catalog = ReadCatalog(Config.CatalogPath);
+            DataFiles = ReadDataFolder(dataPath, BasePaths);
+            Catalog = ReadCatalog(catalogPath);
         }
 
-        public void RefreshImportData()
+        public override void RefreshCatalog(string catalogPath)
         {
-            // DataFiles = ReadDataFolder(BasePath, );
-            Catalog = ReadCatalog(CatalogPath);
+            var path = Path.Combine(catalogPath, Config.CatalogPath);
+            Catalog = ReadCatalog(path);
         }
 
         protected virtual IReadOnlyList<RoDataFolderEntry> ReadDataFolder(string dataPath, string[] subFolders)
@@ -190,7 +198,10 @@ namespace Assets.Scripts.ImportUtility
         protected virtual TCatalog ReadCatalog(string catalogPath)
         {
             if (!File.Exists(catalogPath))
-                throw new FileNotFoundException($"[{DisplayName}] The server catalog is missing.", catalogPath);
+            {
+                Debug.LogWarning($"[{DisplayName}] The server catalog is missing: {catalogPath}");
+                return default;
+            }
 
             var json = File.ReadAllText(catalogPath);
             var listing = JsonUtility.FromJson<TCatalog>(json);
@@ -205,6 +216,8 @@ namespace Assets.Scripts.ImportUtility
             }
 
             Count = listing.AllEntries.Count;
+
+            Debug.Log($"[{DisplayName}] Loaded catalog with {Count} entries.");
 
             return listing;
         }
@@ -265,7 +278,7 @@ namespace Assets.Scripts.ImportUtility
                 return Count;
 
             var selectedIds = (GetProfileResources(profile) ?? Array.Empty<string>()).ToHashSet();
-            return Catalog.AllEntries.Count(entry => selectedIds.Contains(entry.id));
+            return Catalog?.AllEntries?.Count(entry => selectedIds.Contains(entry.id)) ?? 0;
         }
 
         protected string GetTargetPath(string sourceFolder, string targetFolder, string filePath, RoCatalogEntry catalogEntry)

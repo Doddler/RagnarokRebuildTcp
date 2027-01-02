@@ -14,8 +14,7 @@ namespace Assets.Scripts.ImportUtility
 
         private RoImportUtility importUtility;
 
-        private Label dataPathField;
-        private Label profilesPathField;
+        // private Label profilesPathField;
         private DropdownField profilesDropdown;
         private Toggle forceToggle;
 
@@ -37,29 +36,14 @@ namespace Assets.Scripts.ImportUtility
 
             uxmlDocument.CloneTree(rootVisualElement);
 
-            TryGetElement("data-path-picker", out Button dataPathPicker);
-            TryGetElement("profile-path-picker", out Button profilesPathPicker);
-            TryGetElement("profile-dropdown", out profilesDropdown);
-
-            dataPathField = rootVisualElement
-                .Q<VisualElement>("data-path-label")
-                .Q<Label>("Value");
-
-            profilesPathField = rootVisualElement
-                .Q<VisualElement>("profile-path-label")
-                .Q<Label>("Value");
+            SetupFilePicker("data-picker", nameof(importUtility.DataPath), OnSelectDataPath);
+            SetupFilePicker("catalogs-picker", nameof(importUtility.CatalogsPath), OnSelectCatalogPath);
+            SetupFilePicker("profiles-picker", nameof(importUtility.ProfilesPath), OnSelectProfilePath);
 
             TryGetElement("profile-desc", out Label profileDescription);
             TryGetElement("force-toggle", out forceToggle);
 
-            RefreshDropdown();
-
-            var unselectButton = rootVisualElement.Q<Button>("unselect-button");
-            var selectButton = rootVisualElement.Q<Button>("select-button");
-            var refreshButton = rootVisualElement.Q<Button>("refresh-button");
-            var importButton = rootVisualElement.Q<Button>("import-button");
-
-            RefreshImporters();
+            TryGetElement("profiles-dropdown", out profilesDropdown);
 
             SetDataBinding(
                 profileDescription,
@@ -70,18 +54,15 @@ namespace Assets.Scripts.ImportUtility
             );
 
             profilesDropdown.RegisterValueChangedCallback(_ =>
-            {
-                RefreshSelectedProfile();
-            });
+                {
+                    RefreshSelectedProfile();
+                });
 
-            dataPathField?.RegisterValueChangedCallback(evt => importUtility.DataPath = evt.newValue);
-            dataPathField.text = importUtility.DataPath;
+            var unselectButton = rootVisualElement.Q<Button>("unselect-button");
+            var selectButton = rootVisualElement.Q<Button>("select-button");
+            var refreshButton = rootVisualElement.Q<Button>("refresh-button");
+            var importButton = rootVisualElement.Q<Button>("import-button");
 
-            profilesPathField?.RegisterValueChangedCallback(evt => importUtility.ProfilesPath = evt.newValue);
-            profilesPathField.text = importUtility.ProfilesPath;
-
-            dataPathPicker.clicked += OnSelectDataPath;
-            profilesPathPicker.clicked += OnSelectProfilePath;
             unselectButton.clicked += OnUnselectButtonClicked;
             selectButton.clicked += OnSelectButtonClicked;
             refreshButton.clicked += OnRefreshButtonClicked;
@@ -95,7 +76,29 @@ namespace Assets.Scripts.ImportUtility
                 BindingMode.TwoWay
             );
 
+            importUtility.LoadCatalogs();
+
+            RefreshDropdown();
+            RefreshImporters();
             RefreshReportList();
+        }
+
+        private void SetupFilePicker(string elementId, string dataSource, Action onSelect)
+        {
+            var picker = rootVisualElement.Q<VisualElement>(elementId);
+
+            TryGetElement("Button", out Button button, picker);
+            TryGetElement("Value", out Label label, picker);
+
+            SetDataBinding(
+                label,
+                importUtility,
+                "text",
+                dataSource,
+                BindingMode.ToTarget
+            );
+
+            button.clicked += onSelect;
         }
 
         private void RefreshSelectedProfile()
@@ -131,19 +134,27 @@ namespace Assets.Scripts.ImportUtility
         private void OnSelectDataPath()
         {
             importUtility.DataPath = SelectFolder("Select Data Path", importUtility.DataPath);
-            dataPathField.text = importUtility.DataPath;
+            importUtility.LoadCatalogs();
+        }
+
+        private void OnSelectCatalogPath()
+        {
+            importUtility.CatalogsPath = SelectFolder("Select Catalog Path", importUtility.CatalogsPath);
+            importUtility.LoadCatalogs();
+            RefreshImporters();
         }
 
         private void OnSelectProfilePath()
         {
             importUtility.ProfilesPath = SelectFolder("Select Profiles Path", importUtility.ProfilesPath);
-            profilesPathField.text = importUtility.ProfilesPath;
             RefreshDropdown();
         }
 
         private void OnRefreshButtonClicked()
         {
-            RefreshDropdown();
+            importUtility.LoadCatalogs();
+            // RefreshImporters();
+            // RefreshDropdown();
         }
 
         private void RefreshDropdown()

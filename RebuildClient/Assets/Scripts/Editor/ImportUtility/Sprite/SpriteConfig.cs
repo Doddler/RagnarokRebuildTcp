@@ -5,22 +5,15 @@ namespace Assets.Scripts.ImportUtility
         public override string DisplayName => "Sprite";
 
         public override string CatalogPath =>
-            "Assets/StreamingAssets/ClientConfigGenerated/V2/icons2.json";
+            "sprites.json";
 
         public override string[] BasePaths => new[]
         {
-            "texture/유저인터페이스/item",
-            "texture/유저인터페이스/collection"
+            "sprite/몬스터"
         };
 
-        public override string TargetPath => "Assets/Imported/Icons";
+        public override string TargetPath => "Assets/Imported/Sprites";
 
-        public override string[] AllowedExtensions => new[] { ".bmp" };
-
-        public string ItemFolder => TargetPath + "/texture/UI/item";
-        public string CollectionFolder => TargetPath + "/texture/UI/collection";
-
-        public string IconAtlas => TargetPath + "/IconAtlas.spriteatlasv2";
-        public string CollectionAtlas => TargetPath + "/Collection.spriteatlasv2";
+        public override string[] AllowedExtensions => new[] { ".spr", ".act" };
     }
 }

@@ -5,7 +5,7 @@ namespace Assets.Scripts.ImportUtility
         public override string DisplayName => "Map";
 
         public override string CatalogPath =>
-            "Assets/StreamingAssets/ClientConfigGenerated/V2/icons2.json";
+            "Assets/StreamingAssets/ClientConfigGenerated/V2/placeholder.json";
 
         public override string[] BasePaths => new[]
         {

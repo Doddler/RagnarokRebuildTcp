@@ -1,6 +1,4 @@
-using System;
 using System.IO;
-using System.Linq;
 using UnityEditor;
 using UnityEditor.U2D;
 using UnityEngine;
@@ -10,26 +8,15 @@ namespace Assets.Scripts.ImportUtility
 {
     class IconProcessor : RoProcessor<IconConfig>
     {
-        private const string IconFolder = "Assets/Imported/Icons/texture/UI";
-        private const string AtlasPath = "Assets/Imported/Icons";
-
-        private static bool IsIcon(string path) =>
-                path.StartsWith("Assets/Imported/Icons/", StringComparison.Ordinal) &&
-                path.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase);
 
         private static void OnPostprocessAllAssets(
             string[] importedAssets,
             string[] deletedAssets,
             string[] movedAssets,
-            string[] movedFromAssetPaths)
+            string[] movedFromAssetPaths,
+            bool didDomainReload)
         {
-            var iconsChanged =
-                importedAssets.Any(IsIcon) ||
-                deletedAssets.Any(IsIcon) ||
-                movedAssets.Any(IsIcon) ||
-                movedFromAssetPaths.Any(IsIcon);
-
-            if (!iconsChanged)
+            if (didDomainReload)
                 return;
 
             BuildAtlas();
@@ -37,7 +24,7 @@ namespace Assets.Scripts.ImportUtility
 
         private void OnPreprocessTexture()
         {
-            if (!IsIcon(assetPath)) return;
+            if (!IsSupportedAsset(assetPath)) return;
 
             var importer = (TextureImporter)assetImporter;
             importer.textureType = TextureImporterType.Sprite;
@@ -54,7 +41,7 @@ namespace Assets.Scripts.ImportUtility
 
         private void OnPostprocessTexture(Texture2D texture)
         {
-            if (!IsIcon(assetPath)) return;
+            if (!IsSupportedAsset(assetPath)) return;
 
             var pixels = texture.GetPixels32();
             RemoveMagenta(pixels);

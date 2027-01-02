@@ -10,11 +10,20 @@ namespace Assets.Scripts.ImportUtility
 {
     public class RoImportUtility
     {
+        [CreateProperty]
         public string DataPath
         {
             get => EditorPrefs.GetString("RagnarokDataPath", "");
             set => EditorPrefs.SetString("RagnarokDataPath", value);
         }
+        [CreateProperty]
+        public string CatalogsPath
+        {
+            get => EditorPrefs.GetString("RagnarokCatalogsPath", "");
+            set => EditorPrefs.SetString("RagnarokCatalogsPath", value);
+        }
+
+        [CreateProperty]
         public string ProfilesPath
         {
             get => EditorPrefs.GetString("RagnarokProfilesPath", "");
@@ -45,22 +54,31 @@ namespace Assets.Scripts.ImportUtility
 
         public void Setup()
         {
-            RoImportMapping.Instance.ReadFromJson("Assets/ImportMapping.json");
-            RegisterImporters();
+            RoImportMapping.Instance.ReadFromJson("Assets/ImportMapping.json"); //FIXME use const
+
             LoadProfiles();
+            RegisterImporters();
 
             Context = new RoImportContext(
                 DataPath,
+                CatalogsPath,
+                ProfilesPath,
                 profiles[0],
-                false
+                Force
             );
+        }
+
+        public void LoadCatalogs()
+        {
+            foreach (var importer in Importers)
+            {
+                importer.RefreshCatalog(CatalogsPath);
+            }
         }
 
         public void LoadProfiles()
         {
             profiles.Clear();
-
-            if (!Directory.Exists(ProfilesPath)) return;
 
             // default Full profile
             profiles.Add(new RoImportProfile
@@ -69,6 +87,12 @@ namespace Assets.Scripts.ImportUtility
                 description = "Full import profile",
                 IsFullImport = true,
             });
+
+            if (!Directory.Exists(ProfilesPath))
+            {
+                Debug.LogWarning($"[Ragnarok Import Utility] Profiles path does not exist: '{ProfilesPath}'");
+                return;
+            }
 
             var files = Directory.GetFiles(
                 ProfilesPath,
@@ -96,11 +120,11 @@ namespace Assets.Scripts.ImportUtility
             {
                 // TODO finish importers
                 new AudioImport(),
-                // new EffectImport(),
+                new EffectImport(),
                 new IconImport(),
-                // new MapImport(),
-                // new MiscImport()
-                // new SpriteImport(),
+                new MapImport(),
+                new MiscImport(),
+                new SpriteImport(),
             };
         }
 

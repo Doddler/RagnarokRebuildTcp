@@ -4,8 +4,7 @@ namespace Assets.Scripts.ImportUtility
     {
         public override string DisplayName => "Audio";
 
-        public override string CatalogPath =>
-            "Assets/StreamingAssets/ClientConfigGenerated/V2/audios.json";
+        public override string CatalogPath => "audios.json";
 
         public override string[] BasePaths => new[] { "wav" };
 

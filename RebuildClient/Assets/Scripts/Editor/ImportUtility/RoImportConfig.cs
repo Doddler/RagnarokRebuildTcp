@@ -9,3 +9,7 @@ namespace Assets.Scripts.ImportUtility
         public abstract string[] AllowedExtensions { get; }
     }
 }
+
+//TODO refactor base / target into path mapping
+// covers translation as well
+// data/texture/icons ß-> Assets/Imported/Icons

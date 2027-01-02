@@ -4,8 +4,7 @@ namespace Assets.Scripts.ImportUtility
     {
         public override string DisplayName => "Icon";
 
-        public override string CatalogPath =>
-            "Assets/StreamingAssets/ClientConfigGenerated/V2/icons2.json";
+        public override string CatalogPath => "icons.json";
 
         public override string[] BasePaths => new[]
         {

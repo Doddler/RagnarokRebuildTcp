@@ -25,3 +25,5 @@ namespace Assets.Scripts.ImportUtility
         }
     }
 }
+
+//TODO check ActImporter for ScriptImporter base class
