@@ -1,0 +1,6 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:ro="Assets.Scripts.ImportUtility" editor-extension-mode="True">
+    <ui:VisualElement name="file-picker" enabled="true" style="flex-grow: 0; flex-direction: row;">
+        <ui:Button text="Button" enabled="true" style="min-width: 100px; max-width: 100px;"/>
+        <ro:FolderPicker name="profiles-path" button-text="Locate Profiles Folder" label-text="Profiles Folder:" text="path/to/folder/asdf/asdf/asdf/asdf/asdf/asdf/asdf/asdf/asdf" enable-rich-text="true" style="-unity-text-align: middle-left; text-overflow: ellipsis; flex-grow: 1; flex-basis: 0%; flex-wrap: nowrap; flex-direction: column;"/>
+    </ui:VisualElement>
+</ui:UXML>
